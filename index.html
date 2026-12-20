@@ -1,0 +1,2579 @@
+<!DOCTYPE html>
+<html lang="id" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Modul Interaktif Closed Loop Pneumatik & Hidrolik — 3D, AR, dan Lab Konsep</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Google Fonts: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700;800&display=swap" rel="stylesheet">
+
+  <!-- Three.js r128 dari cdnjs dengan fallback otomatis ke unpkg -->
+  <script
+    src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"
+    onerror="this.onerror=null;this.src='https://unpkg.com/three@0.128.0/build/three.min.js';"
+  ></script>
+
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          }
+        }
+      }
+    }
+  </script>
+
+  <style>
+    :root {
+      --safe-top: env(safe-area-inset-top, 0px);
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100vw;
+      height: 100dvh;
+      overflow: hidden;
+      background-color: #070c16;
+      color: #f8fafc;
+      user-select: none;
+      touch-action: none;
+    }
+
+    /* Layer 1: Video Kamera AR & Kanvas 3D WebGL */
+    #ar-webcam-video {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      z-index: 1;
+      display: none;
+      background: #000;
+    }
+
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 2;
+      overflow: hidden;
+    }
+
+    #canvas-container canvas {
+      display: block;
+      width: 100% !important;
+      height: 100% !important;
+    }
+
+    /* Layer 10: Label Mengambang 3D */
+    #labels-layer {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 10;
+      overflow: hidden;
+    }
+
+    .label-3d {
+      position: absolute;
+      transform: translate(-50%, -108%);
+      pointer-events: auto;
+      cursor: pointer;
+      transition: transform 0.14s ease, opacity 0.2s ease;
+      z-index: 10;
+    }
+    .label-3d:hover, .label-3d:active {
+      transform: translate(-50%, -115%) scale(1.06);
+      z-index: 15;
+    }
+
+    /* Glassmorphism Kontras Tinggi */
+    .glass-panel {
+      background: rgba(10, 16, 29, 0.90);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(51, 65, 85, 0.85);
+      box-shadow: 0 10px 30px -4px rgba(0, 0, 0, 0.85);
+    }
+
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+    .sheet-scroll {
+      touch-action: pan-y;
+      -webkit-overflow-scrolling: touch;
+    }
+    .sheet-scroll::-webkit-scrollbar { width: 5px; }
+    .sheet-scroll::-webkit-scrollbar-thumb {
+      background: rgba(100, 116, 139, 0.55);
+      border-radius: 9999px;
+    }
+
+    @keyframes scanLaser {
+      0%, 100% { top: 12%; opacity: 0.35; }
+      50% { top: 86%; opacity: 1; }
+    }
+    .ar-scan-bar {
+      animation: scanLaser 2.2s ease-in-out infinite;
+    }
+
+    @keyframes pulseBorder {
+      0%, 100% { border-color: rgba(239, 68, 68, 0.95); }
+      50% { border-color: rgba(239, 68, 68, 0.3); }
+    }
+    .danger-pulse {
+      animation: pulseBorder 1.1s infinite;
+    }
+
+    @media print {
+      body * { visibility: hidden !important; }
+      #print-marker-area, #print-marker-area * { visibility: visible !important; }
+      #print-marker-area {
+        position: fixed !important;
+        inset: 0 !important;
+        display: flex !important;
+        flex-direction: column !important;
+        align-items: center !important;
+        justify-content: center !important;
+        background: #ffffff !important;
+        color: #000000 !important;
+        z-index: 9999 !important;
+      }
+    }
+  @media print{#marker-modal{display:flex!important;position:static!important;background:#fff!important;padding:0!important}#marker-modal>div{max-width:none!important;border:none!important;box-shadow:none!important;background:#fff!important;padding:0!important}#marker-grid{grid-template-columns:repeat(3,1fr)!important;gap:6mm!important}#print-marker-area .no-print{display:none!important}#print-marker-area{padding:8mm!important;border:none!important;border-radius:0!important;width:100%!important}#print-marker-area canvas{max-width:46mm!important;width:46mm!important;height:46mm!important}}
+  </style>
+</head>
+<body class="font-sans antialiased">
+
+  <!-- ================= LAYER 1: VIDEO KAMERA AR & KANVAS 3D ================= -->
+  <video id="ar-webcam-video" playsinline muted autoplay></video>
+  <input type="file" id="input-test-photo" accept="image/*" class="hidden" onchange="handleTestPhotoUpload(event)" />
+  <div id="canvas-container"></div>
+
+  <!-- ================= LAYER 10: LABEL 3D KOMPONEN ================= -->
+  <div id="labels-layer"></div>
+
+  <!-- ================= LAYER 12: AR VIEWFINDER RETICLE ================= -->
+  <div id="ar-reticle-overlay" class="fixed inset-0 pointer-events-none z-[12] hidden flex-col items-center justify-center px-4">
+    <div id="ar-reticle-box" class="relative w-52 h-52 sm:w-64 sm:h-64 border-2 border-dashed border-cyan-400/70 rounded-3xl transition-opacity duration-300">
+      <div class="absolute -top-1 -left-1 w-8 h-8 border-t-4 border-l-4 border-cyan-400 rounded-tl-2xl"></div>
+      <div class="absolute -top-1 -right-1 w-8 h-8 border-t-4 border-r-4 border-cyan-400 rounded-tr-2xl"></div>
+      <div class="absolute -bottom-1 -left-1 w-8 h-8 border-b-4 border-l-4 border-cyan-400 rounded-bl-2xl"></div>
+      <div class="absolute -bottom-1 -right-1 w-8 h-8 border-b-4 border-r-4 border-cyan-400 rounded-br-2xl"></div>
+      <div id="ar-laser-line" class="ar-scan-bar absolute left-3 right-3 h-0.5 bg-gradient-to-r from-transparent via-cyan-400 to-transparent shadow-[0_0_12px_#22d3ee]"></div>
+    </div>
+
+    <div id="ar-status-pill" class="mt-3 px-3.5 py-1.5 rounded-full glass-panel border-cyan-500/50 flex items-center gap-2 shadow-xl max-w-[92vw]">
+      <span id="ar-status-dot" class="w-2.5 h-2.5 rounded-full bg-amber-400 animate-ping shrink-0"></span>
+      <span id="ar-status-text" class="text-[11px] sm:text-xs font-extrabold tracking-wide text-cyan-200 truncate">
+        Mencari marker M1-01 s.d. M3-01 / HIRO...
+      </span>
+    </div>
+
+    <!-- Pintasan Alat Bantu WebAR -->
+    <div class="mt-2.5 flex flex-wrap items-center justify-center gap-1.5 pointer-events-auto">
+      <button onclick="triggerTestPhotoScan()" class="px-3 py-1.5 rounded-xl glass-panel border-cyan-400/50 text-[11px] font-extrabold text-cyan-200 hover:bg-slate-800 flex items-center gap-1">
+        <span>🖼️</span>
+        <span>Tes Scan Foto Marker</span>
+      </button>
+      <button id="btn-sim-marker" onclick="toggleSimulatedMarker()" class="px-3 py-1.5 rounded-xl glass-panel border-amber-400/50 text-[11px] font-extrabold text-amber-200 hover:bg-slate-800 flex items-center gap-1">
+        <span>🎯</span>
+        <span id="text-sim-marker">Simulasi Marker AR</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- ================= LAYER 30: HEADER ATAS SATU BARIS KOMPAK ================= -->
+  <header
+    style="padding-top: calc(var(--safe-top) + 8px);"
+    class="fixed top-0 left-0 right-0 z-30 px-2.5 sm:px-4 pointer-events-none"
+  >
+    <div class="glass-panel rounded-2xl px-2.5 py-1.5 sm:px-3.5 sm:py-2 flex items-center justify-between gap-2 pointer-events-auto">
+      <!-- Judul Singkat -->
+      <div class="flex items-center gap-2 shrink-0">
+        <div class="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-gradient-to-br from-cyan-400 to-blue-600 flex items-center justify-center font-extrabold text-slate-950 text-xs sm:text-sm shadow">
+          AR
+        </div>
+        <div class="leading-tight">
+          <h1 class="text-xs sm:text-sm font-extrabold text-white whitespace-nowrap">AR Closed Loop</h1>
+          <span id="badge-media-active" class="inline-block text-[9px] sm:text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.2 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
+            PNEUMATIK
+          </span>
+        </div>
+      </div>
+
+      <!-- Deretan Tombol Aksi Satu Baris (Horizontal Scroll di Mobile) -->
+      <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+        <button id="btn-scan-ar" onclick="toggleARMode()" class="px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-extrabold whitespace-nowrap transition-all flex items-center gap-1 bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 hover:bg-emerald-500/30">
+          <span id="icon-scan-ar">📷</span>
+          <span id="text-scan-ar">Scan AR</span>
+        </button>
+
+        <button onclick="openMarkerModal()" class="px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-extrabold whitespace-nowrap bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-500/40 transition-all flex items-center gap-1">
+          <span>🏁</span>
+          <span>Marker</span>
+        </button>
+
+        <button onclick="showTopicList()" class="px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-extrabold whitespace-nowrap bg-fuchsia-500/25 text-fuchsia-200 border border-fuchsia-400/50 hover:bg-fuchsia-500/40 transition-all flex items-center gap-1"><span>📚</span><span>Topik</span></button>
+        <button onclick="openLab(0)" class="px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-extrabold whitespace-nowrap bg-violet-500/25 text-violet-200 border border-violet-400/50 hover:bg-violet-500/40 transition-all flex items-center gap-1"><span>🧪</span><span>Lab Konsep</span></button>
+        <button id="btn-freeze" onclick="toggleFreeze3D()" class="px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-extrabold whitespace-nowrap bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600/70 transition-all flex items-center gap-1">
+          <span id="icon-freeze">🔓</span>
+          <span id="text-freeze">Kunci 3D</span>
+        </button>
+
+        <button id="btn-xray" onclick="toggleXRay()" class="px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-extrabold whitespace-nowrap bg-cyan-500/25 text-cyan-300 border border-cyan-400/50 transition-all flex items-center gap-1">
+          <span>👁️</span>
+          <span>X-Ray</span>
+        </button>
+
+        <button id="btn-labels" onclick="toggleLabels()" class="px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-extrabold whitespace-nowrap bg-cyan-500/25 text-cyan-300 border border-cyan-400/50 transition-all flex items-center gap-1">
+          <span>🏷️</span>
+          <span>Label</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ================= LAYER 25: HUD TELEMETRI SATU BARIS (MATERI 2) ================= -->
+  <div
+    id="telemetry-pill-bar"
+    style="top: calc(var(--safe-top) + 60px);"
+    class="fixed left-2.5 right-2.5 md:left-[360px] md:right-4 z-[25] hidden pointer-events-none"
+  >
+    <div class="glass-panel rounded-xl px-2.5 py-1.5 max-w-2xl mx-auto md:mx-0 grid grid-cols-4 gap-1.5 pointer-events-auto border-cyan-500/40">
+      <div class="text-center border-r border-slate-700/80 pr-1">
+        <span class="block text-[9px] font-bold uppercase text-slate-400">Setpoint</span>
+        <span id="hud-setpoint" class="font-mono text-[11px] sm:text-sm font-extrabold text-cyan-400">100 mm</span>
+      </div>
+      <div class="text-center border-r border-slate-700/80 pr-1">
+        <span class="block text-[9px] font-bold uppercase text-slate-400">Aktual</span>
+        <span id="hud-actual" class="font-mono text-[11px] sm:text-sm font-extrabold text-white">0.0 mm</span>
+      </div>
+      <div class="text-center border-r border-slate-700/80 pr-1">
+        <span class="block text-[9px] font-bold uppercase text-slate-400">Error (e)</span>
+        <span id="hud-error" class="font-mono text-[11px] sm:text-sm font-extrabold text-amber-400">100.0 mm</span>
+      </div>
+      <div class="text-center">
+        <span class="block text-[9px] font-bold uppercase text-slate-400">Katup</span>
+        <span id="hud-valve" class="font-mono text-[11px] sm:text-sm font-extrabold text-emerald-400">0%</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= NOTIFIKASI TOAST & PESAN STATUS ================= -->
+  <div
+    id="toast-box"
+    style="top: calc(var(--safe-top) + 108px);"
+    class="fixed left-3 right-3 sm:left-1/2 sm:right-auto sm:-translate-x-1/2 z-40 hidden transition-all duration-200 pointer-events-none"
+  >
+    <div class="glass-panel border-amber-500/70 bg-slate-900/95 text-slate-100 px-3.5 py-2 rounded-xl shadow-2xl flex items-center justify-between gap-2.5 max-w-md mx-auto pointer-events-auto">
+      <div class="flex items-center gap-2 min-w-0">
+        <span id="toast-icon" class="text-base shrink-0">ℹ️</span>
+        <p id="toast-text" class="text-xs font-medium leading-snug"></p>
+      </div>
+      <button onclick="hideToast()" class="text-slate-400 hover:text-white font-bold px-2 py-1 rounded-lg bg-slate-800 text-xs shrink-0">✕</button>
+    </div>
+  </div>
+
+  <!-- ================= LAYER 30: PANEL KONTROL ADAPTIF (MOBILE COLLAPSED BOTTOM SHEET / DESKTOP SIDEBAR) ================= -->
+  <aside
+    id="control-sheet"
+    style="padding-bottom: calc(var(--safe-bottom) + 6px);"
+    class="fixed left-2.5 right-2.5 bottom-0 z-30 md:left-3 md:right-auto md:top-[68px] md:bottom-3 md:w-[340px] flex flex-col pointer-events-none transition-all duration-300"
+  >
+    <div class="glass-panel rounded-t-2xl md:rounded-2xl flex flex-col overflow-hidden pointer-events-auto w-full md:h-full border-slate-600/80">
+      
+      <!-- Handle Lipat/Buka Khusus Mobile (< 768px) -->
+      <button
+        id="btn-toggle-sheet"
+        onclick="toggleMobileSheet()"
+        class="md:hidden w-full py-2 px-3 bg-slate-900/95 border-b border-slate-700/80 flex items-center justify-between text-xs font-extrabold text-cyan-300 active:bg-slate-800"
+      >
+        <span class="flex items-center gap-1.5">
+          <span class="w-6 h-1 rounded-full bg-slate-500 inline-block"></span>
+          <span id="sheet-handle-label">▲ Buka Panel Kontrol</span>
+        </span>
+        <span id="sheet-state-hint" class="text-[10px] font-semibold text-slate-400">Layar 3D / AR Bebas</span>
+      </button>
+
+      <!-- Tab Pemilih Materi 1 vs Materi 2 -->
+      <div class="grid grid-cols-2 gap-1.5 p-2 bg-slate-950/70 border-b border-slate-800 shrink-0">
+        <button id="tab-materi-1" onclick="selectMateriTab(1)" class="min-h-[38px] px-2.5 py-1.5 rounded-xl text-xs font-extrabold transition-all bg-cyan-500 text-slate-950 shadow">
+          Materi 1: Komponen
+        </button>
+        <button id="tab-materi-2" onclick="selectMateriTab(2)" class="min-h-[38px] px-2.5 py-1.5 rounded-xl text-xs font-extrabold transition-all bg-slate-800/90 text-slate-300 hover:text-white">
+          Materi 2: Umpan Balik
+        </button>
+      </div>
+
+      <!-- Konten Sheet (Default Terlipat di Mobile, Terbuka di Desktop) -->
+      <div id="sheet-body" class="hidden md:flex flex-col flex-1 overflow-y-auto sheet-scroll max-h-[45dvh] md:max-h-none p-3 space-y-3">
+        
+        <!-- Pemilih Fluida Kerja -->
+        <div class="bg-slate-900/85 border border-slate-800 rounded-xl p-2.5">
+          <div class="flex items-center justify-between mb-1.5">
+            <span class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Media Kerja Sistem</span>
+            <span class="text-[10px] text-slate-400">Pembanding Fluida</span>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <button id="btn-media-pneumatic" onclick="setMedium('pneumatic')" class="min-h-[42px] px-3 py-2 rounded-xl text-xs font-extrabold bg-cyan-500 text-slate-950 shadow transition-all">
+              💨 Pneumatik (Udara)
+            </button>
+            <button id="btn-media-hydraulic" onclick="setMedium('hydraulic')" class="min-h-[42px] px-3 py-2 rounded-xl text-xs font-extrabold bg-slate-800 text-slate-300 hover:bg-slate-700 border border-slate-700 transition-all">
+              🛢️ Hidrolik (Oli)
+            </button>
+          </div>
+        </div>
+
+        <!-- ==================== TAB MATERI 1 ==================== -->
+        <div id="content-materi-1" class="space-y-3">
+          <!-- Sakelar Closed Loop vs Open Loop -->
+          <div class="bg-slate-900/85 border border-slate-800 rounded-xl p-2.5">
+            <div class="flex items-center justify-between mb-1.5">
+              <span class="text-[11px] font-bold uppercase tracking-wider text-cyan-400">Lingkar Kontrol</span>
+              <span id="loop-status-badge" class="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">CLOSED LOOP</span>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <button id="btn-loop-closed" onclick="setLoopMode(true)" class="min-h-[42px] py-2 px-3 rounded-xl text-xs font-extrabold bg-emerald-500 text-slate-950 shadow transition-all">
+                Closed Loop
+              </button>
+              <button id="btn-loop-open" onclick="setLoopMode(false)" class="min-h-[42px] py-2 px-3 rounded-xl text-xs font-extrabold bg-slate-800 text-slate-300 hover:bg-slate-700 border border-slate-700 transition-all">
+                Open Loop
+              </button>
+            </div>
+            <p id="loop-desc-text" class="text-[11px] text-slate-300 mt-2 leading-relaxed">
+              Sensor membaca posisi aktual piston secara kontinu dan mengirim sinyal umpan balik ke kontroler untuk mengoreksi posisi penekan hingga tepat di target.
+            </p>
+          </div>
+
+          <!-- Daftar 6 Komponen Tap-to-Explain -->
+          <div class="bg-slate-900/85 border border-slate-800 rounded-xl p-2.5">
+            <div class="flex items-center justify-between mb-2">
+              <span class="text-[11px] font-bold uppercase tracking-wider text-amber-400">Bedah Komponen (Tap 3D / Tombol)</span>
+            </div>
+            <div class="grid grid-cols-1 gap-1.5">
+              <button onclick="openComponentDetail('power')" class="min-h-[40px] px-3 py-2 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-left text-slate-100 border border-slate-700 flex items-center justify-between">
+                <span>1. Kompresor / Pompa Hidrolik</span>
+                <span class="text-cyan-400 text-[10px]">Detail →</span>
+              </button>
+              <button onclick="openComponentDetail('conditioning')" class="min-h-[40px] px-3 py-2 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-left text-slate-100 border border-slate-700 flex items-center justify-between">
+                <span>2. Unit FRL / Tangki Oli Hidrolik</span>
+                <span class="text-cyan-400 text-[10px]">Detail →</span>
+              </button>
+              <button onclick="openComponentDetail('valve')" class="min-h-[40px] px-3 py-2 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-left text-slate-100 border border-slate-700 flex items-center justify-between">
+                <span>3. Katup Proporsional 4/3</span>
+                <span class="text-cyan-400 text-[10px]">Detail →</span>
+              </button>
+              <button onclick="openComponentDetail('cylinder')" class="min-h-[40px] px-3 py-2 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-left text-slate-100 border border-slate-700 flex items-center justify-between">
+                <span>4. Silinder Kerja Ganda & Penekan</span>
+                <span class="text-cyan-400 text-[10px]">Detail →</span>
+              </button>
+              <button onclick="openComponentDetail('sensor')" class="min-h-[40px] px-3 py-2 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-left text-slate-100 border border-slate-700 flex items-center justify-between">
+                <span>5. Sensor Posisi Linear (LVDT)</span>
+                <span class="text-cyan-400 text-[10px]">Detail →</span>
+              </button>
+              <button onclick="openComponentDetail('controller')" class="min-h-[40px] px-3 py-2 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-left text-slate-100 border border-slate-700 flex items-center justify-between">
+                <span>6. Pembanding & Kontroler PLC/PID</span>
+                <span class="text-cyan-400 text-[10px]">Detail →</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Legenda Jalur Energi vs Informasi -->
+          <div class="bg-slate-900/85 border border-slate-800 rounded-xl p-2.5 text-[11px] space-y-1.5">
+            <div class="font-bold uppercase text-slate-400">Legenda Jalur Energi vs Informasi</div>
+            <div class="flex items-center gap-2">
+              <span id="legend-energy-line" class="w-6 h-2 rounded-full bg-cyan-400 inline-block"></span>
+              <span id="legend-energy-text" class="text-slate-200">Jalur Energi (Udara Bertekanan)</span>
+            </div>
+            <div id="legend-return-row" class="hidden items-center gap-2">
+              <span class="w-6 h-1.5 rounded-full bg-amber-500 inline-block"></span>
+              <span class="text-amber-200">Jalur Oli Kembali ke Tangki</span>
+            </div>
+            <div class="flex items-center gap-2">
+              <span class="w-6 h-0 border-t-2 border-dashed border-yellow-400 inline-block"></span>
+              <span class="text-yellow-300">Jalur Informasi (Sinyal Sensor & Kontrol)</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- ==================== TAB MATERI 2 ==================== -->
+        <div id="content-materi-2" class="hidden space-y-3">
+          <!-- Kontrol Setpoint & Tempo Guru -->
+          <div class="bg-slate-900/85 border border-slate-800 rounded-xl p-2.5">
+            <div class="flex items-center justify-between mb-1.5">
+              <span class="text-[11px] font-bold uppercase text-slate-300">Target Setpoint: <strong id="label-sp-val" class="text-cyan-400 font-mono">100 mm</strong></span>
+              <div class="flex gap-1">
+                <button onclick="setSetpoint(60)" class="px-2 py-1 text-[11px] font-bold rounded-lg bg-slate-800 text-slate-200 border border-slate-700">60</button>
+                <button onclick="setSetpoint(100)" class="px-2 py-1 text-[11px] font-bold rounded-lg bg-cyan-500/20 text-cyan-300 border border-cyan-500/40">100</button>
+                <button onclick="setSetpoint(115)" class="px-2 py-1 text-[11px] font-bold rounded-lg bg-slate-800 text-slate-200 border border-slate-700">115</button>
+              </div>
+            </div>
+            <input id="slider-setpoint" type="range" min="30" max="120" value="100" oninput="setSetpoint(this.value)" class="w-full accent-cyan-400 cursor-pointer h-2 bg-slate-800 rounded-lg" />
+
+            <!-- Tombol Play/Jeda, Slow-Mo 0.25x, Reset -->
+            <div class="grid grid-cols-3 gap-1.5 mt-2.5">
+              <button id="btn-play-pause" onclick="togglePlayPause()" class="min-h-[42px] py-2 px-2 rounded-xl text-xs font-extrabold bg-amber-500 text-slate-950 shadow flex items-center justify-center gap-1 transition-all">
+                <span id="icon-play-pause">⏸️</span>
+                <span id="text-play-pause">Jeda</span>
+              </button>
+              <button id="btn-slowmo" onclick="toggleSlowMo()" class="min-h-[42px] py-2 px-2 rounded-xl text-xs font-extrabold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 flex items-center justify-center gap-1 transition-all">
+                <span>🐢</span>
+                <span id="text-slowmo">0.25x</span>
+              </button>
+              <button onclick="resetSimulation()" class="min-h-[42px] py-2 px-2 rounded-xl text-xs font-extrabold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 flex items-center justify-center gap-1 transition-all">
+                <span>🔄</span>
+                <span>Reset</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="bg-slate-900/85 border border-slate-800 rounded-xl p-2.5">
+            <div class="text-[11px] font-bold text-slate-300 mb-1">Penguatan Kp: <strong id="kp-val" class="text-cyan-400 font-mono">×1.0 (0,050 V/mm)</strong></div>
+            <input type="range" min="0.2" max="4" step="0.1" value="1" id="slider-kp" oninput="setKp(this.value)" class="w-full accent-cyan-400 cursor-pointer h-2 bg-slate-800 rounded-lg" />
+            <p id="kp-hint" class="text-[11px] text-slate-300 mt-1.5 leading-relaxed">Kp sedang: respons cukup cepat, overshoot kecil.</p>
+          </div>
+          <!-- Grafik Kurva Respons Target vs Aktual -->
+          <div class="bg-slate-900/85 border border-slate-800 rounded-xl p-2.5">
+            <div class="flex justify-between items-center text-[11px] font-bold mb-1">
+              <span class="text-slate-300">Kurva Respons Target vs Aktual</span>
+              <span class="text-[10px] text-cyan-400 font-mono">--- SP | — Aktual</span>
+            </div>
+            <canvas id="response-chart" width="300" height="68" class="w-full h-16 bg-slate-950 rounded-lg border border-slate-800"></canvas>
+          </div>
+
+          <!-- Simulasi Gangguan (Fault Injection HOTS C4) -->
+          <div class="bg-slate-900/85 border border-slate-800 rounded-xl p-2.5 space-y-1.5">
+            <div class="text-[11px] font-bold uppercase tracking-wider text-rose-400">Simulasi Gangguan (Analisis HOTS C4)</div>
+            
+            <button id="fault-none" onclick="setFaultMode('none')" class="min-h-[40px] w-full text-left px-3 py-2 rounded-xl text-xs font-bold bg-emerald-500/20 border border-emerald-500/50 text-emerald-200 flex items-center justify-between">
+              <span>✅ Operasi Normal (Target 100 mm)</span>
+              <span class="text-[10px] uppercase px-1.5 py-0.5 rounded bg-emerald-500/30">Aktif</span>
+            </button>
+
+            <button id="fault-load" onclick="setFaultMode('load')" class="min-h-[40px] w-full text-left px-3 py-2 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 flex items-center justify-between">
+              <span>🏋️ Beban Bertambah (Dorong Mundur)</span>
+              <span class="text-[10px] text-amber-400 font-mono">+Beban</span>
+            </button>
+
+            <button id="fault-sensor" onclick="setFaultMode('sensor')" class="min-h-[40px] w-full text-left px-3 py-2 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 flex items-center justify-between">
+              <span>⚡ Sinyal Sensor Terputus</span>
+              <span class="text-[10px] text-rose-400 font-mono">Putus</span>
+            </button>
+
+            <button id="fault-pressure" onclick="setFaultMode('pressure')" class="min-h-[40px] w-full text-left px-3 py-2 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 flex items-center justify-between">
+              <span>📉 Tekanan Sumber Drop</span>
+              <span class="text-[10px] text-orange-400 font-mono">Low P</span>
+            </button>
+
+            <div id="fault-explanation" class="p-2.5 rounded-xl bg-slate-950/90 border border-slate-800 text-[11px] text-slate-300 leading-relaxed">
+              <strong>Kondisi Normal:</strong> Kontroler membandingkan setpoint (100 mm) dengan pembacaan sensor. Saat error mengecil menuju 0 mm, katup proporsional menutup aliran secara bertahap.
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </aside>
+
+  <!-- ================= LAYER 35: KARTU DETAIL KOMPONEN EKSKLUSIF (TAP-TO-EXPLAIN) ================= -->
+  <section
+    id="component-detail-card"
+    style="padding-bottom: calc(var(--safe-bottom) + 10px);"
+    class="fixed left-2.5 right-2.5 bottom-0 md:left-auto md:right-4 md:bottom-4 md:w-[390px] z-[35] hidden pointer-events-none"
+  >
+    <div class="glass-panel rounded-t-2xl md:rounded-2xl p-3.5 sm:p-4 border-cyan-400/70 pointer-events-auto max-h-[58dvh] overflow-y-auto sheet-scroll shadow-2xl">
+      <div class="flex items-start justify-between gap-2 border-b border-slate-700/80 pb-2 mb-2.5">
+        <div>
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <span id="comp-badge" class="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/40">Komponen</span>
+            <span id="comp-pathway" class="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 border border-amber-500/40">Jalur Energi</span>
+          </div>
+          <h2 id="comp-title" class="text-sm sm:text-base font-extrabold text-white mt-1 leading-snug">Nama Komponen</h2>
+        </div>
+        <button onclick="closeComponentDetail()" class="min-w-[36px] min-h-[36px] rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-extrabold text-sm flex items-center justify-center border border-slate-600 shrink-0">
+          ✕
+        </button>
+      </div>
+
+      <div class="space-y-2 text-xs">
+        <div class="bg-slate-900/90 border border-slate-700/80 rounded-xl p-2.5">
+          <div class="text-[10px] font-bold uppercase text-cyan-400 mb-0.5">Fungsi Utama</div>
+          <p id="comp-func" class="text-slate-200 leading-relaxed">-</p>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-1 gap-2">
+          <div class="bg-slate-900/90 border border-emerald-500/30 rounded-xl p-2.5">
+            <div class="text-[10px] font-bold uppercase text-emerald-400 mb-0.5">📥 Masukan (Input)</div>
+            <p id="comp-input" class="text-slate-200 leading-relaxed">-</p>
+          </div>
+          <div class="bg-slate-900/90 border border-sky-500/30 rounded-xl p-2.5">
+            <div class="text-[10px] font-bold uppercase text-sky-400 mb-0.5">📤 Keluaran (Output)</div>
+            <p id="comp-output" class="text-slate-200 leading-relaxed">-</p>
+          </div>
+        </div>
+
+        <div class="bg-rose-950/50 border border-rose-500/50 rounded-xl p-2.5">
+          <div class="text-[10px] font-bold uppercase text-rose-400 mb-0.5">⚠️ Akibat Jika Rusak / Bermasalah</div>
+          <p id="comp-fault" class="text-rose-100 leading-relaxed">-</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= LAYER 33: KARTU TOPIK (HASIL SCAN MARKER / PILIHAN MANUAL) ================= -->
+  <section id="topic-card" class="fixed left-2.5 right-2.5 bottom-[112px] md:left-auto md:right-4 md:bottom-auto md:top-[68px] md:w-[350px] z-[33] hidden pointer-events-none">
+    <div class="glass-panel rounded-2xl p-3 border-fuchsia-400/60 pointer-events-auto max-h-[44dvh] overflow-y-auto sheet-scroll">
+      <div class="flex items-start justify-between gap-2"><div><span id="tp-badge" class="text-[10px] font-extrabold px-2 py-0.5 rounded bg-fuchsia-500/20 text-fuchsia-200 border border-fuchsia-400/40">Topik</span><h2 id="tp-title" class="text-sm font-extrabold text-white mt-1 leading-snug"></h2></div><button onclick="closeTopic()" class="shrink-0 w-8 h-8 rounded-xl bg-slate-800 text-slate-200 font-bold">✕</button></div>
+      <p id="tp-desc" class="text-xs text-slate-300 mt-1.5 leading-relaxed"></p>
+      <div id="tp-act" class="flex flex-wrap gap-1.5 mt-2"></div>
+    </div>
+  </section>
+
+  <!-- ================= LAYER 60: LAB KONSEP (VISUAL INTERAKTIF DARI MODUL) ================= -->
+  <div id="lab-modal" class="fixed inset-0 z-[60] hidden flex-col bg-slate-950/95 backdrop-blur-md" style="padding-top:var(--safe-top);padding-bottom:var(--safe-bottom)">
+    <div class="flex items-center gap-2 p-2.5 border-b border-slate-800">
+      <div class="shrink-0 font-extrabold text-sm text-white">🧪 Lab Konsep</div>
+      <div id="lab-tabs" class="flex gap-1.5 overflow-x-auto no-scrollbar flex-1"><button onclick="labTab(0)">🧩 Rakit Diagram</button><button onclick="labTab(1)">⚖️ Gaya &amp; Pilihan</button><button onclick="labTab(2)">🛡️ Gangguan</button><button onclick="labTab(3)">📝 Kuis</button><button onclick="labTab(4)">💡 Miskonsepsi</button></div>
+      <button onclick="closeLab()" class="shrink-0 w-9 h-9 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold">✕</button>
+    </div>
+    <div id="lab-body" class="flex-1 overflow-y-auto sheet-scroll p-3 w-full max-w-2xl mx-auto"></div>
+  </div>
+
+  <!-- ================= LAYER 50: MODAL MARKER HIRO (UNDUH, CETAK & TES SCAN) ================= -->
+  <div id="marker-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/85 backdrop-blur-md p-3">
+    <div class="glass-panel border-slate-600 rounded-3xl max-w-2xl w-full p-4 sm:p-5 text-center shadow-2xl max-h-[92dvh] overflow-y-auto sheet-scroll">
+      <div class="flex items-center justify-between border-b border-slate-700 pb-2.5 mb-3">
+        <div class="text-left">
+          <span class="text-[10px] font-bold uppercase tracking-wider text-cyan-400">Target Pelacakan WebAR</span>
+          <h3 class="text-base font-extrabold text-white">9 Marker AR (8 Topik Modul + HIRO)</h3>
+        </div>
+        <button onclick="closeMarkerModal()" class="w-9 h-9 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold">✕</button>
+      </div>
+
+      <div id="print-marker-area" class="bg-white p-3.5 rounded-2xl inline-block border-4 border-slate-300 mx-auto">
+        <canvas id="hiro-marker-canvas" width="220" height="220" class="block mx-auto"></canvas>
+        <p class="text-slate-900 font-mono text-[10px] font-extrabold mt-2 tracking-widest uppercase">MARKER HIRO • CLOSED LOOP</p>
+      </div>
+
+      <p class="text-xs text-slate-300 mt-2.5 leading-relaxed">
+        Aktifkan <strong>Scan AR</strong> lalu arahkan kamera ke marker <strong>M1-01 s.d. M3-01</strong> (sinkron dengan modul DOCX) atau <strong>HIRO</strong> untuk membuka menu semua topik. Mendukung cetak dari modul DOCX asli maupun unduhan di bawah.
+      </p>
+
+      <div class="grid grid-cols-2 gap-2 mt-3">
+        <button onclick="downloadHiroMarker()" class="min-h-[40px] py-2 px-3 rounded-xl text-xs font-extrabold bg-cyan-500 hover:bg-cyan-400 text-slate-950 shadow flex items-center justify-center gap-1.5">
+          <span>⬇️</span>
+          <span>Unduh PNG</span>
+        </button>
+        <button onclick="window.print()" class="min-h-[40px] py-2 px-3 rounded-xl text-xs font-extrabold bg-slate-800 hover:bg-slate-700 text-white border border-slate-600 flex items-center justify-center gap-1.5">
+          <span>🖨️</span>
+          <span>Cetak Marker</span>
+        </button>
+      </div>
+
+      <div class="border-t border-slate-700/80 mt-3 pt-3 space-y-2">
+        <div class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Uji Tanpa Kamera / Mode iFrame</div>
+        <div class="grid grid-cols-2 gap-2">
+          <button onclick="closeMarkerModal(); triggerTestPhotoScan();" class="min-h-[40px] py-2 px-2.5 rounded-xl text-[11px] font-extrabold bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-cyan-500/40 flex items-center justify-center gap-1">
+            <span>🖼️</span>
+            <span>Tes Scan Foto</span>
+          </button>
+          <button onclick="closeMarkerModal(); activateSimulatedARFromModal();" class="min-h-[40px] py-2 px-2.5 rounded-xl text-[11px] font-extrabold bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 flex items-center justify-center gap-1">
+            <span>🎯</span>
+            <span>Simulasi AR</span>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= SCRIPT LOGIKA 3D, DETEKTOR MARKER HIRO MANDIRI & SIMULASI ================= -->
+  <script>
+    // =========================================================================
+    // 1. STATE GLOBAL & BASIS PENGETAHUAN KOMPONEN (MODUL AJAR UNP)
+    // =========================================================================
+    const state = {
+      appMode: 'studio',       // 'studio' | 'ar'
+      activeTab: 1,            // 1 = Materi 1 (Komponen), 2 = Materi 2 (Umpan Balik)
+      medium: 'pneumatic',     // 'pneumatic' | 'hydraulic'
+      isClosedLoop: true,
+      isPlaying: true,
+      isSlowMo: false,
+      isXRay: true,
+      isFrozen: false,
+      showLabels: true,
+      isSheetOpen: false,      // Default terlipat di mobile (<768px)
+      isDetailOpen: false,
+      selectedComp: null,
+      markerDetected: false,
+      setpoint: 100,           // mm
+      actualPos: 0,            // mm (0 - 120)
+      velocity: 0,
+      valveOpening: 0,         // -1.0 .. +1.0
+      faultMode: 'none',       // 'none' | 'load' | 'sensor' | 'pressure'
+      clockTime: 0,
+      kpMul: 1,
+      historyActual: new Array(90).fill(0),
+      historySetpoint: new Array(90).fill(100)
+    };
+
+    const COMPONENT_DATA = {
+      power: {
+        pneumatic: {
+          badge: "Komponen 1 • Pneumatik",
+          pathway: "⚡ Jalur Energi",
+          title: "Kompresor Udara Bertekanan",
+          func: "Menghisap udara atmosfer dan memampatkannya ke dalam tangki penerima (receiver) untuk menyediakan energi pneumatik bertekanan kerja (sekitar 6 bar).",
+          input: "Energi listrik motor penggerak dan udara bebas dari atmosfer.",
+          output: "Udara bertekanan (energi fluida pneumatik) menuju Unit FRL.",
+          fault: "Tekanan kerja turun drastis atau nol; silinder bergerak sangat lambat dan tidak mampu menekan benda kerja."
+        },
+        hydraulic: {
+          badge: "Komponen 1 • Hidrolik",
+          pathway: "⚡ Jalur Energi",
+          title: "Pompa Hidrolik & Motor Penggerak",
+          func: "Mengalirkan fluida oli bertekanan tinggi ke dalam rangkaian tertutup untuk menghasilkan gaya dorong mekanik yang sangat besar dan kaku.",
+          input: "Energi mekanik putar dari motor listrik dan hisapan oli dari tangki reservoir.",
+          output: "Aliran oli bertekanan tinggi (dibatasi relief valve agar aman) menuju katup kontrol proporsional.",
+          fault: "Sistem kehilangan tekanan tinggi, timbul kavitasi, atau mesin penekan berhenti total."
+        }
+      },
+      conditioning: {
+        pneumatic: {
+          badge: "Komponen 2 • Pneumatik",
+          pathway: "⚡ Jalur Energi",
+          title: "Unit FRL (Filter, Regulator, Lubricator)",
+          func: "Menyaring uap air dan debu (Filter), menstabilkan tekanan kerja (Regulator), serta memberi kabut pelumas halus (Lubricator) agar katup dan silinder awet.",
+          input: "Udara bertekanan mentah dari tangki kompresor.",
+          output: "Udara bersih, kering, dan bertekanan stabil menuju katup proporsional.",
+          fault: "Jika regulator drop atau filter tersumbat, tekanan menuju aktuator melemah sehingga piston gagal mencapai target 100 mm."
+        },
+        hydraulic: {
+          badge: "Komponen 2 • Hidrolik",
+          pathway: "⚡ Jalur Energi & Pengembalian",
+          title: "Tangki Oli Hidrolik & Filter Balik",
+          func: "Menyimpan persediaan oli hidrolik, mendinginkan oli yang kembali dari silinder, mengendapkan kotoran, serta melepaskan gelembung udara.",
+          input: "Oli balik bertekanan rendah dari saluran buang (port T) katup proporsional.",
+          output: "Oli bersih bersuhu stabil siap dihisap kembali oleh pompa hidrolik.",
+          fault: "Oli terlalu panas (overheating) atau terkontaminasi sehingga viskositas turun dan merusak spool katup."
+        }
+      },
+      valve: {
+        pneumatic: {
+          badge: "Komponen 3 • Elemen Kendali Akhir",
+          pathway: "⚡ Energi + 📡 Informasi",
+          title: "Katup Proporsional 4/3 (Pneumatik)",
+          func: "Mengatur arah dan besar laju aliran udara secara kontinu (bertahap, bukan sekadar on/off) berdasarkan besar sinyal tegangan/arus dari kontroler.",
+          input: "Udara bertekanan dari FRL dan sinyal listrik koreksi (u) dari kontroler.",
+          output: "Aliran udara terukur ke ruang atas atau bawah silinder kerja ganda.",
+          fault: "Jika spool katup macet akibat kotoran, aliran udara tertahan atau bocor sehingga posisi piston berosilasi atau berhenti."
+        },
+        hydraulic: {
+          badge: "Komponen 3 • Elemen Kendali Akhir",
+          pathway: "⚡ Energi + 📡 Informasi",
+          title: "Katup Servo / Proporsional 4/3 (Hidrolik)",
+          func: "Mengatur bukaan celah aliran oli bertekanan secara presisi tinggi dan mengarahkan oli buangan kembali ke tangki sesuai sinyal kontroler.",
+          input: "Oli bertekanan dari pompa dan sinyal listrik koreksi (u) dari kontroler.",
+          output: "Aliran oli terukur ke silinder hidrolik serta jalur balik (return) ke tangki.",
+          fault: "Kebocoran internal spool menyebabkan piston merayap turun saat menahan beban berat."
+        }
+      },
+      cylinder: {
+        pneumatic: {
+          badge: "Komponen 4 • Aktuator",
+          pathway: "⚡ Jalur Energi Mekanik",
+          title: "Silinder Kerja Ganda & Kepala Penekan",
+          func: "Mengubah energi tekanan udara menjadi gerak lurus bolak-balik pada batang piston untuk menekan benda kerja hingga kedalaman target.",
+          input: "Aliran udara bertekanan dari katup proporsional pada port A atau B.",
+          output: "Gaya dorong dan perpindahan posisi lurus kepala penekan (0–120 mm).",
+          fault: "Kebocoran seal piston membuat gaya tekan melemah dan posisi mudah bergeser saat beban bertambah."
+        },
+        hydraulic: {
+          badge: "Komponen 4 • Aktuator",
+          pathway: "⚡ Jalur Energi Mekanik",
+          title: "Silinder Hidrolik Kerja Ganda & Penekan",
+          func: "Mengubah energi tekanan oli menjadi gaya tekan linear yang sangat besar, kaku (tidak termampatkan), dan stabil terhadap perubahan beban.",
+          input: "Aliran oli bertekanan tinggi dari katup proporsional.",
+          output: "Gaya tekan berat dan pergeseran posisi kepala penekan yang presisi.",
+          fault: "Kebocoran selang hidrolik bertekanan tinggi sangat berbahaya bagi keselamatan kerja dan menghilangkan daya tekan."
+        }
+      },
+      sensor: {
+        pneumatic: {
+          badge: "Komponen 5 • Umpan Balik",
+          pathway: "📡 Jalur Informasi",
+          title: "Sensor Posisi Linear (LVDT / Potensiometer)",
+          func: "Mendeteksi posisi aktual batang piston secara real-time di sepanjang langkah (0–120 mm) dan mengirimkannya sebagai sinyal umpan balik.",
+          input: "Pergeseran mekanik batang piston penekan.",
+          output: "Sinyal listrik umpan balik (0–10 V / 4–20 mA) menuju blok pembanding.",
+          fault: "Jika kabel sinyal sensor terputus, kontroler membaca posisi = 0 mm (error besar terus-menerus) sehingga piston mendorong melewati target!"
+        },
+        hydraulic: {
+          badge: "Komponen 5 • Umpan Balik",
+          pathway: "📡 Jalur Informasi",
+          title: "Sensor Posisi Linear (Magnetostrictive / LVDT)",
+          func: "Mengukur posisi aktual silinder hidrolik secara kontinu dan presisi untuk dibandingkan dengan nilai setpoint.",
+          input: "Posisi aktual batang piston hidrolik.",
+          output: "Sinyal umpan balik digital/analog menuju pembanding kontroler.",
+          fault: "Pergeseran dudukan sensor menghasilkan pembacaan posisi palsu sehingga dimensi produk cacat."
+        }
+      },
+      controller: {
+        pneumatic: {
+          badge: "Komponen 6 • Otak Sistem",
+          pathway: "📡 Jalur Informasi",
+          title: "Pembanding (Comparator) & Kontroler PLC/PID",
+          func: "Menghitung selisih (Error = Setpoint − Nilai Aktual) dan mengeluarkan sinyal koreksi proporsional (u = Kp × e) untuk mengatur bukaan katup.",
+          input: "Nilai Setpoint (misal 100 mm) dan sinyal umpan balik aktual dari sensor.",
+          output: "Sinyal kendali listrik menuju solenoid katup proporsional.",
+          fault: "Penguatan (Kp) terlalu besar menyebabkan osilasi; jika kontroler mati, katup kembali ke posisi tengah netral."
+        },
+        hydraulic: {
+          badge: "Komponen 6 • Otak Sistem",
+          pathway: "📡 Jalur Informasi",
+          title: "Pembanding & Kontroler Servo Hidrolik",
+          func: "Membandingkan target posisi dengan sinyal sensor dan menghitung sinyal koreksi cepat untuk mengendalikan bukaan katup proporsional.",
+          input: "Target Setpoint dan sinyal posisi aktual dari sensor LVDT.",
+          output: "Sinyal arus/tegangan penggerak kumparan katup proporsional.",
+          fault: "Kesalahan kalibrasi menyebabkan overshoot atau kegagalan sistem mengoreksi gangguan beban."
+        }
+      }
+    };
+
+    // =========================================================================
+    // 2. INISIALISASI SCENE THREE.JS & KONTROL SENTUH / MOUSE MANDIRI
+    // =========================================================================
+    function showToast(msg, icon = 'ℹ️') {
+      const box = document.getElementById('toast-box');
+      document.getElementById('toast-text').textContent = msg;
+      document.getElementById('toast-icon').textContent = icon;
+      box.classList.remove('hidden');
+    }
+
+    function hideToast() {
+      document.getElementById('toast-box').classList.add('hidden');
+    }
+
+    // Verifikasi Three.js termuat dengan aman agar tidak pernah blank
+    if (typeof THREE === 'undefined') {
+      showToast("Three.js gagal dimuat. Periksa koneksi internet Anda lalu muat ulang halaman.", "⚠️");
+      throw new Error("THREE is not loaded");
+    }
+
+    const container = document.getElementById('canvas-container');
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.outputEncoding = THREE.sRGBEncoding;
+    container.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x070c16);
+
+    const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 100);
+
+    // Kontrol Kamera Orbit Mandiri (Sentuh 1 jari rotasi, 2 jari pinch-zoom, Mouse drag & wheel)
+    const orbitState = {
+      target: new THREE.Vector3(0.1, 1.55, 0),
+      spherical: new THREE.Spherical(12.2, Math.PI * 0.43, 0.24),
+      defaultTarget: new THREE.Vector3(0.1, 1.55, 0),
+      defaultRadius: 12.2,
+      defaultPhi: Math.PI * 0.43,
+      defaultTheta: 0.24,
+      enabled: true,
+      isDragging: false,
+      lastX: 0,
+      lastY: 0,
+      pinchDist: 0
+    };
+
+    function syncStudioCamera() {
+      orbitState.spherical.phi = THREE.MathUtils.clamp(orbitState.spherical.phi, 0.18, Math.PI * 0.48);
+      orbitState.spherical.radius = THREE.MathUtils.clamp(orbitState.spherical.radius, 5.2, 22.0);
+      const offset = new THREE.Vector3().setFromSpherical(orbitState.spherical);
+      camera.position.copy(orbitState.target).add(offset);
+      camera.lookAt(orbitState.target);
+    }
+    syncStudioCamera();
+
+    // Event Mouse & Touch untuk Rotasi dan Zoom Kamera 3D
+    const domEl = renderer.domElement;
+    domEl.addEventListener('mousedown', (e) => {
+      if (!orbitState.enabled || state.appMode !== 'studio') return;
+      orbitState.isDragging = true;
+      orbitState.lastX = e.clientX;
+      orbitState.lastY = e.clientY;
+    });
+
+    window.addEventListener('mousemove', (e) => {
+      if (!orbitState.isDragging || !orbitState.enabled || state.appMode !== 'studio') return;
+      const dx = e.clientX - orbitState.lastX;
+      const dy = e.clientY - orbitState.lastY;
+      orbitState.lastX = e.clientX;
+      orbitState.lastY = e.clientY;
+      orbitState.spherical.theta -= dx * 0.007;
+      orbitState.spherical.phi -= dy * 0.007;
+      syncStudioCamera();
+    });
+
+    window.addEventListener('mouseup', () => {
+      orbitState.isDragging = false;
+    });
+
+    domEl.addEventListener('wheel', (e) => {
+      if (!orbitState.enabled || state.appMode !== 'studio') return;
+      e.preventDefault();
+      orbitState.spherical.radius += e.deltaY * 0.008;
+      syncStudioCamera();
+    }, { passive: false });
+
+    domEl.addEventListener('touchstart', (e) => {
+      if (!orbitState.enabled || state.appMode !== 'studio') return;
+      if (e.touches.length === 1) {
+        orbitState.isDragging = true;
+        orbitState.lastX = e.touches[0].clientX;
+        orbitState.lastY = e.touches[0].clientY;
+      } else if (e.touches.length === 2) {
+        orbitState.isDragging = false;
+        orbitState.pinchDist = Math.hypot(
+          e.touches[0].clientX - e.touches[1].clientX,
+          e.touches[0].clientY - e.touches[1].clientY
+        );
+      }
+    }, { passive: true });
+
+    domEl.addEventListener('touchmove', (e) => {
+      if (!orbitState.enabled || state.appMode !== 'studio') return;
+      if (e.touches.length === 1 && orbitState.isDragging) {
+        const dx = e.touches[0].clientX - orbitState.lastX;
+        const dy = e.touches[0].clientY - orbitState.lastY;
+        orbitState.lastX = e.touches[0].clientX;
+        orbitState.lastY = e.touches[0].clientY;
+        orbitState.spherical.theta -= dx * 0.008;
+        orbitState.spherical.phi -= dy * 0.008;
+        syncStudioCamera();
+      } else if (e.touches.length === 2) {
+        const dist = Math.hypot(
+          e.touches[0].clientX - e.touches[1].clientX,
+          e.touches[0].clientY - e.touches[1].clientY
+        );
+        const delta = orbitState.pinchDist - dist;
+        orbitState.pinchDist = dist;
+        orbitState.spherical.radius += delta * 0.025;
+        syncStudioCamera();
+      }
+    }, { passive: true });
+
+    domEl.addEventListener('touchend', () => {
+      orbitState.isDragging = false;
+    });
+
+    // Pencahayaan Studio 3D Kontras Tinggi
+    const hemiLight = new THREE.HemisphereLight(0xe0f2fe, 0x0f172a, 1.15);
+    scene.add(hemiLight);
+
+    const dirLight = new THREE.DirectionalLight(0xffffff, 1.25);
+    dirLight.position.set(6, 12, 8);
+    scene.add(dirLight);
+
+    const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.65);
+    rimLight.position.set(-7, 6, -6);
+    scene.add(rimLight);
+
+    // Lantai & Grid Studio
+    const gridHelper = new THREE.GridHelper(18, 18, 0x1e293b, 0x0f172a);
+    gridHelper.position.y = -0.02;
+    scene.add(gridHelper);
+
+    const floorPlane = new THREE.Mesh(
+      new THREE.PlaneGeometry(18, 18),
+      new THREE.MeshStandardMaterial({ color: 0x09101f, roughness: 0.9, metalness: 0.1 })
+    );
+    floorPlane.rotation.x = -Math.PI / 2;
+    floorPlane.position.y = -0.03;
+    scene.add(floorPlane);
+
+    // =========================================================================
+    // 3. PEMBANGUNAN MODEL 3D MESIN PENEKAN CLOSED LOOP LENGKAP
+    // =========================================================================
+    const machineRoot = new THREE.Group();
+    scene.add(machineRoot);
+
+    const interactiveMeshes = [];
+    const componentGroups = {};
+
+    function registerInteractive(mesh, compKey) {
+      mesh.userData.compKey = compKey;
+      interactiveMeshes.push(mesh);
+    }
+
+    // Material Dasar Industri
+    const matBaseMetal = new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.65, roughness: 0.35 });
+    const matSteel = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.85, roughness: 0.22 });
+    const matDarkSteel = new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.7, roughness: 0.3 });
+    const matAccentCyan = new THREE.MeshStandardMaterial({ color: 0x0284c7, metalness: 0.4, roughness: 0.35 });
+    const matGlassBarrel = new THREE.MeshPhysicalMaterial({
+      color: 0xe0f2fe,
+      transparent: true,
+      opacity: 0.28,
+      roughness: 0.12,
+      metalness: 0.05,
+      depthWrite: false
+    });
+    const matValveGlass = new THREE.MeshPhysicalMaterial({
+      color: 0xcbd5e1,
+      transparent: true,
+      opacity: 0.36,
+      roughness: 0.2,
+      depthWrite: false
+    });
+    const matFluidAir = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.36 });
+    const matFluidOil = new THREE.MeshBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.56 });
+
+    // Meja Kerja Utama (Base Frame)
+    const baseTable = new THREE.Mesh(new THREE.BoxGeometry(11.4, 0.24, 3.8), matBaseMetal);
+    baseTable.position.set(0.1, 0.12, 0);
+    machineRoot.add(baseTable);
+
+    // --- KOMPONEN 1: KOMPRESOR UDARA / POMPA HIDROLIK ---
+    const powerGroup = new THREE.Group();
+    powerGroup.position.set(-4.55, 0.24, 0);
+    machineRoot.add(powerGroup);
+    componentGroups.power = powerGroup;
+
+    // Tangki Kompresor Horizontal (Pneumatik)
+    const compTankMesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.55, 0.55, 1.45, 24),
+      new THREE.MeshStandardMaterial({ color: 0x0284c7, metalness: 0.5, roughness: 0.3 })
+    );
+    compTankMesh.rotation.z = Math.PI / 2;
+    compTankMesh.position.set(0, 0.62, 0);
+    powerGroup.add(compTankMesh);
+    registerInteractive(compTankMesh, 'power');
+
+    // Motor Penggerak di Atas Kompresor / Pompa
+    const motorBlock = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.32, 0.72, 20), matDarkSteel);
+    motorBlock.rotation.z = Math.PI / 2;
+    motorBlock.position.set(-0.15, 1.38, 0);
+    powerGroup.add(motorBlock);
+    registerInteractive(motorBlock, 'power');
+
+    const pumpHead = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.48, 0.45), matSteel);
+    pumpHead.position.set(0.38, 1.38, 0);
+    powerGroup.add(pumpHead);
+    registerInteractive(pumpHead, 'power');
+
+    // --- KOMPONEN 2: UNIT FRL (PNEUMATIK) / TANGKI OLI HIDROLIK ---
+    const condGroup = new THREE.Group();
+    condGroup.position.set(-2.95, 0.24, 0);
+    machineRoot.add(condGroup);
+    componentGroups.conditioning = condGroup;
+
+    // Sub-grup Unit FRL (Pneumatik)
+    const frlSubGroup = new THREE.Group();
+    condGroup.add(frlSubGroup);
+
+    const frlManifold = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.24, 0.34), matSteel);
+    frlManifold.position.set(0, 1.15, 0);
+    frlSubGroup.add(frlManifold);
+    registerInteractive(frlManifold, 'conditioning');
+
+    [-0.28, 0.28].forEach((bx) => {
+      const bowl = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.16, 0.14, 0.52, 18),
+        new THREE.MeshPhysicalMaterial({ color: 0x7dd3fc, transparent: true, opacity: 0.55 })
+      );
+      bowl.position.set(bx, 0.82, 0);
+      frlSubGroup.add(bowl);
+      registerInteractive(bowl, 'conditioning');
+    });
+
+    const gaugeDial = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.14, 0.14, 0.08, 18),
+      new THREE.MeshBasicMaterial({ color: 0xf8fafc })
+    );
+    gaugeDial.rotation.x = Math.PI / 2;
+    gaugeDial.position.set(0, 1.42, 0.12);
+    frlSubGroup.add(gaugeDial);
+
+    // Sub-grup Tangki Oli Hidrolik (Tersembunyi saat Pneumatik)
+    const oilTankSubGroup = new THREE.Group();
+    oilTankSubGroup.visible = false;
+    condGroup.add(oilTankSubGroup);
+
+    const oilTankShell = new THREE.Mesh(
+      new THREE.BoxGeometry(1.15, 1.15, 0.95),
+      new THREE.MeshPhysicalMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.32, roughness: 0.15 })
+    );
+    oilTankShell.position.set(0, 0.62, 0);
+    oilTankSubGroup.add(oilTankShell);
+    registerInteractive(oilTankShell, 'conditioning');
+
+    const oilFluidCore = new THREE.Mesh(
+      new THREE.BoxGeometry(1.06, 0.85, 0.86),
+      new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.25 })
+    );
+    oilFluidCore.position.set(0, 0.48, 0);
+    oilTankSubGroup.add(oilFluidCore);
+
+    // --- KOMPONEN 3: KATUP PROPORSIONAL 4/3 DENGAN SPOOL INTERNAL ---
+    const valveGroup = new THREE.Group();
+    valveGroup.position.set(-1.15, 0.24, 0);
+    machineRoot.add(valveGroup);
+    componentGroups.valve = valveGroup;
+
+    const valveSubBase = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.26, 0.68), matDarkSteel);
+    valveSubBase.position.set(0, 0.13, 0);
+    valveGroup.add(valveSubBase);
+    registerInteractive(valveSubBase, 'valve');
+
+    const valveBodyMesh = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.56, 0.54), matValveGlass);
+    valveBodyMesh.position.set(0, 0.54, 0);
+    valveGroup.add(valveBodyMesh);
+    registerInteractive(valveBodyMesh, 'valve');
+
+    // Kumparan Solenoid Proporsional Kiri & Kanan
+    [-0.78, 0.78].forEach((sx) => {
+      const coil = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.22, 0.22, 0.42, 18),
+        new THREE.MeshStandardMaterial({ color: 0x0ea5e9, metalness: 0.5, roughness: 0.3 })
+      );
+      coil.rotation.z = Math.PI / 2;
+      coil.position.set(sx, 0.54, 0);
+      valveGroup.add(coil);
+      registerInteractive(coil, 'valve');
+    });
+
+    // Spool Internal Katup yang Bergeser Dinamis
+    const spoolGroup = new THREE.Group();
+    spoolGroup.position.set(0, 0.54, 0);
+    valveGroup.add(spoolGroup);
+
+    const spoolShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.05, 12), matSteel);
+    spoolShaft.rotation.z = Math.PI / 2;
+    spoolGroup.add(spoolShaft);
+
+    [-0.28, 0, 0.28].forEach((lx) => {
+      const land = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.15, 0.15, 0.14, 16),
+        new THREE.MeshStandardMaterial({ color: 0xfacc15, metalness: 0.6, roughness: 0.2 })
+      );
+      land.rotation.z = Math.PI / 2;
+      land.position.x = lx;
+      spoolGroup.add(land);
+    });
+
+    // --- KOMPONEN 4: SILINDER KERJA GANDA, PISTON, PENGGARIS SKALA & BENDA KERJA ---
+    const pressFrameGroup = new THREE.Group();
+    pressFrameGroup.position.set(2.15, 0.24, 0);
+    machineRoot.add(pressFrameGroup);
+    componentGroups.cylinder = pressFrameGroup;
+
+    // Tiang Rangka Mesin Penekan (Press Portal)
+    [-1.05, 1.05].forEach((px) => {
+      const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.18, 3.65, 0.22), matDarkSteel);
+      pillar.position.set(px, 1.825, 0);
+      pressFrameGroup.add(pillar);
+    });
+    const topCrossbeam = new THREE.Mesh(new THREE.BoxGeometry(2.35, 0.24, 0.42), matBaseMetal);
+    topCrossbeam.position.set(0, 3.55, 0);
+    pressFrameGroup.add(topCrossbeam);
+
+    // Landasan Bawah & Benda Kerja (Workpiece)
+    const anvilBase = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.22, 0.9), matDarkSteel);
+    anvilBase.position.set(0, 0.11, 0);
+    pressFrameGroup.add(anvilBase);
+
+    const workpieceMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(0.95, 0.34, 0.65),
+      new THREE.MeshStandardMaterial({ color: 0x3b82f6, metalness: 0.35, roughness: 0.4 })
+    );
+    workpieceMesh.position.set(0, 0.39, 0);
+    pressFrameGroup.add(workpieceMesh);
+
+    // Tabung Silinder Transparan (X-Ray)
+    const cylBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.46, 1.85, 28, 1, true), matGlassBarrel);
+    cylBarrel.position.set(0, 2.52, 0);
+    pressFrameGroup.add(cylBarrel);
+    registerInteractive(cylBarrel, 'cylinder');
+
+    // Tutup Atas & Bawah Silinder
+    const cylCapTop = new THREE.Mesh(new THREE.CylinderGeometry(0.52, 0.52, 0.14, 24), matBaseMetal);
+    cylCapTop.position.set(0, 3.44, 0);
+    pressFrameGroup.add(cylCapTop);
+
+    const cylCapBot = new THREE.Mesh(new THREE.CylinderGeometry(0.52, 0.52, 0.14, 24), matBaseMetal);
+    cylCapBot.position.set(0, 1.60, 0);
+    pressFrameGroup.add(cylCapBot);
+
+    // Volume Fluida di Dalam Ruang Atas Silinder
+    const topChamberFluid = new THREE.Mesh(new THREE.CylinderGeometry(0.43, 0.43, 1.0, 24), matFluidAir);
+    topChamberFluid.position.set(0, 3.1, 0);
+    pressFrameGroup.add(topChamberFluid);
+
+    // Penggaris Skala 0 - 120 mm di Samping Silinder
+    const rulerTexCanvas = document.createElement('canvas');
+    rulerTexCanvas.width = 128;
+    rulerTexCanvas.height = 512;
+    const rCtx = rulerTexCanvas.getContext('2d');
+    rCtx.fillStyle = '#0f172a';
+    rCtx.fillRect(0, 0, 128, 512);
+    rCtx.strokeStyle = '#38bdf8';
+    rCtx.lineWidth = 3;
+    rCtx.strokeRect(2, 2, 124, 508);
+    rCtx.fillStyle = '#f8fafc';
+    rCtx.font = 'bold 24px monospace';
+    for (let mm = 0; mm <= 120; mm += 20) {
+      const y = 46 + (mm / 120) * 420;
+      rCtx.fillRect(10, y - 2, 34, 4);
+      rCtx.fillText(`${mm}`, 52, y + 8);
+    }
+    const rulerTexture = new THREE.CanvasTexture(rulerTexCanvas);
+    const rulerBoard = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.42, 1.65),
+      new THREE.MeshBasicMaterial({ map: rulerTexture, side: THREE.DoubleSide })
+    );
+    rulerBoard.position.set(-0.74, 2.52, 0.12);
+    pressFrameGroup.add(rulerBoard);
+
+    // Rakitan Piston + Batang Penekan + Kepala Penekan + Pemberat Gangguan
+    const pistonAssembly = new THREE.Group();
+    pistonAssembly.position.set(0, 3.15, 0); // Posisi 0 mm = y: 3.15, posisi 120 mm = y: 1.85
+    pressFrameGroup.add(pistonAssembly);
+
+    const pistonHead = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.43, 0.43, 0.22, 24),
+      new THREE.MeshStandardMaterial({ color: 0xf97316, metalness: 0.6, roughness: 0.25 })
+    );
+    pistonAssembly.add(pistonHead);
+    registerInteractive(pistonHead, 'cylinder');
+
+    const pistonRod = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 1.85, 16), matSteel);
+    pistonRod.position.set(0, -0.95, 0);
+    pistonAssembly.add(pistonRod);
+    registerInteractive(pistonRod, 'cylinder');
+
+    const pressFoot = new THREE.Mesh(new THREE.BoxGeometry(0.86, 0.18, 0.62), matAccentCyan);
+    pressFoot.position.set(0, -1.88, 0);
+    pistonAssembly.add(pressFoot);
+    registerInteractive(pressFoot, 'cylinder');
+
+    // Pemberat Beban Tambahan (Muncul saat gangguan Beban Bertambah aktif)
+    const extraLoadMesh = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.32, 0.32, 0.28, 20),
+      new THREE.MeshStandardMaterial({ color: 0xef4444, metalness: 0.5, roughness: 0.3 })
+    );
+    extraLoadMesh.position.set(0, -1.64, 0);
+    extraLoadMesh.visible = false;
+    pistonAssembly.add(extraLoadMesh);
+
+    // --- KOMPONEN 5: SENSOR POSISI LINEAR (LVDT) ---
+    const sensorGroup = new THREE.Group();
+    sensorGroup.position.set(3.45, 0.24, 0.15);
+    machineRoot.add(sensorGroup);
+    componentGroups.sensor = sensorGroup;
+
+    const sensorBody = new THREE.Mesh(
+      new THREE.BoxGeometry(0.26, 1.85, 0.26),
+      new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.5, roughness: 0.3 })
+    );
+    sensorBody.position.set(0, 1.35, 0);
+    sensorGroup.add(sensorBody);
+    registerInteractive(sensorBody, 'sensor');
+
+    const sensorSlider = new THREE.Group();
+    sensorSlider.position.set(0, 1.85, 0);
+    sensorGroup.add(sensorSlider);
+
+    const sliderBlock = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.22, 0.34), matSteel);
+    sensorSlider.add(sliderBlock);
+    registerInteractive(sliderBlock, 'sensor');
+
+    // Lengan Penghubung Mekanik dari Batang Penekan ke Slider Sensor
+    const linkageArm = new THREE.Mesh(new THREE.BoxGeometry(1.32, 0.08, 0.10), matSteel);
+    linkageArm.position.set(-0.65, 0, -0.08);
+    sensorSlider.add(linkageArm);
+
+    // --- KOMPONEN 6: KOTAK KONTROLER & PEMBANDING (COMPARATOR) ---
+    const ctrlGroup = new THREE.Group();
+    ctrlGroup.position.set(-1.15, 2.75, -0.35);
+    machineRoot.add(ctrlGroup);
+    componentGroups.controller = ctrlGroup;
+
+    const ctrlBox = new THREE.Mesh(new THREE.BoxGeometry(1.45, 1.05, 0.42), matBaseMetal);
+    ctrlGroup.add(ctrlBox);
+    registerInteractive(ctrlBox, 'controller');
+
+    const ctrlScreen = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.18, 0.65),
+      new THREE.MeshBasicMaterial({ color: 0x0f172a })
+    );
+    ctrlScreen.position.set(0, 0.04, 0.22);
+    ctrlGroup.add(ctrlScreen);
+    registerInteractive(ctrlScreen, 'controller');
+
+    // Lampu Status LED Kontroler (Hijau / Kuning / Merah)
+    const statusLed = new THREE.Mesh(
+      new THREE.SphereGeometry(0.09, 16, 16),
+      new THREE.MeshBasicMaterial({ color: 0x10b981 })
+    );
+    statusLed.position.set(0.48, 0.36, 0.23);
+    ctrlGroup.add(statusLed);
+
+    // =========================================================================
+    // 4. JALUR ENERGI (PIPA FLUIDA) VS JALUR INFORMASI (KABEL UMPAN BALIK)
+    // =========================================================================
+    const matPipeEnergy = new THREE.MeshStandardMaterial({ color: 0x0284c7, metalness: 0.45, roughness: 0.3 });
+    const matPipeReturn = new THREE.MeshStandardMaterial({ color: 0xb45309, metalness: 0.45, roughness: 0.35 });
+
+    function buildTube(points, radius, material) {
+      const curve = new THREE.CatmullRomCurve3(points.map(p => new THREE.Vector3(p[0], p[1], p[2])));
+      const geom = new THREE.TubeGeometry(curve, 36, radius, 10, false);
+      const mesh = new THREE.Mesh(geom, material);
+      machineRoot.add(mesh);
+      return { curve, mesh };
+    }
+
+    // Pipa 1: Sumber Tenaga -> Unit FRL / Tangki
+    const pipe1 = buildTube([[-4.0, 1.15, 0], [-3.45, 1.15, 0]], 0.065, matPipeEnergy);
+    // Pipa 2: FRL / Tangki -> Katup Proporsional
+    const pipe2 = buildTube([[-2.45, 1.15, 0], [-1.95, 1.15, 0], [-1.65, 0.78, 0]], 0.065, matPipeEnergy);
+    // Pipa 3: Katup Proporsional -> Ruang Atas Silinder
+    const pipe3 = buildTube([[-0.65, 0.95, 0], [0.45, 0.95, 0], [0.45, 3.55, 0], [1.65, 3.55, 0]], 0.065, matPipeEnergy);
+    // Pipa 4 (Khusus Hidrolik): Jalur Oli Kembali dari Katup ke Tangki Oli
+    const pipeReturn = buildTube([[-1.45, 0.42, 0.26], [-2.15, 0.42, 0.26], [-2.45, 0.85, 0.26]], 0.052, matPipeReturn);
+    pipeReturn.mesh.visible = false;
+
+    // Kabel Sinyal 1 (Jalur Informasi): Kontroler -> Katup Proporsional
+    const curveSigValve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-1.15, 2.22, -0.2),
+      new THREE.Vector3(-1.15, 1.55, -0.2),
+      new THREE.Vector3(-1.15, 1.06, 0)
+    ]);
+    const geomSigValve = new THREE.BufferGeometry().setFromPoints(curveSigValve.getPoints(30));
+    const lineSigValve = new THREE.Line(
+      geomSigValve,
+      new THREE.LineDashedMaterial({ color: 0x38bdf8, dashSize: 0.14, gapSize: 0.09 })
+    );
+    lineSigValve.computeLineDistances();
+    machineRoot.add(lineSigValve);
+
+    // Kabel Sinyal 2 (Jalur Informasi Umpan Balik): Sensor Posisi -> Kontroler
+    const curveSigFeedback = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(3.45, 2.52, 0.15),
+      new THREE.Vector3(3.45, 3.95, -0.35),
+      new THREE.Vector3(-1.15, 3.95, -0.35),
+      new THREE.Vector3(-1.15, 3.28, -0.35)
+    ]);
+    const geomSigFeedback = new THREE.BufferGeometry().setFromPoints(curveSigFeedback.getPoints(64));
+    const lineSigFeedbackMat = new THREE.LineDashedMaterial({ color: 0xfacc15, dashSize: 0.18, gapSize: 0.10 });
+    const lineSigFeedback = new THREE.Line(geomSigFeedback, lineSigFeedbackMat);
+    lineSigFeedback.computeLineDistances();
+    machineRoot.add(lineSigFeedback);
+
+    // Partikel Animasi Aliran Fluida & Pulsa Sinyal
+    const flowParticles = [];
+    const feedbackParticles = [];
+
+    function spawnFlowParticles(curve, count, colorHex, radius, type) {
+      const geom = new THREE.SphereGeometry(radius, 10, 10);
+      for (let i = 0; i < count; i++) {
+        const mat = new THREE.MeshBasicMaterial({ color: colorHex });
+        const mesh = new THREE.Mesh(geom, mat);
+        machineRoot.add(mesh);
+        const item = { mesh, curve, t: i / count, type };
+        if (type === 'feedback') feedbackParticles.push(item);
+        else flowParticles.push(item);
+      }
+    }
+
+    spawnFlowParticles(pipe1.curve, 3, 0x22d3ee, 0.075, 'energy');
+    spawnFlowParticles(pipe2.curve, 4, 0x22d3ee, 0.075, 'energy');
+    spawnFlowParticles(pipe3.curve, 9, 0x22d3ee, 0.075, 'energy');
+    spawnFlowParticles(pipeReturn.curve, 4, 0xfbbf24, 0.062, 'return');
+    spawnFlowParticles(curveSigValve, 4, 0x38bdf8, 0.068, 'signal');
+    spawnFlowParticles(curveSigFeedback, 8, 0xfacc15, 0.078, 'feedback');
+
+    // =========================================================================
+    // 5. DETEKTOR MARKER HIRO MANDIRI BERBASIS HTML5 CANVAS 2D MURNI
+    // =========================================================================
+    // Matriks 16x16 untuk pola huruf "HIRO" hitam di atas putih (0 = putih, 1 = hitam)
+    const HIRO_MATRIX_16 = [
+      [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+      [0,1,1,0,0,1,1,0,1,1,0,1,1,1,1,0],
+      [0,1,1,0,0,1,1,0,1,1,0,1,1,1,1,0],
+      [0,1,1,0,0,1,1,0,0,0,0,1,1,0,1,0],
+      [0,1,1,0,0,1,1,0,1,1,0,1,1,0,1,0],
+      [0,1,1,1,1,1,1,0,1,1,0,1,1,1,1,0],
+      [0,1,1,1,1,1,1,0,1,1,0,1,1,1,0,0],
+      [0,1,1,0,0,1,1,0,1,1,0,1,1,0,1,0],
+      [0,1,1,0,0,1,1,0,1,1,0,1,1,0,1,0],
+      [0,1,1,0,0,1,1,0,1,1,0,1,1,0,1,0],
+      [0,1,1,0,0,1,1,0,1,1,0,1,1,0,1,0],
+      [0,1,1,0,0,1,1,0,1,1,0,1,1,0,1,0],
+      [0,1,1,0,0,1,1,0,1,1,0,1,1,0,1,0],
+      [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+      [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]
+    ];
+
+    function rotateMatrix90(mat) {
+      const out = Array.from({ length: 16 }, () => Array(16).fill(0));
+      for (let r = 0; r < 16; r++) {
+        for (let c = 0; c < 16; c++) {
+          out[c][15 - r] = mat[r][c];
+        }
+      }
+      return out;
+    }
+
+    // Simpan 4 orientasi rotasi (0°, 90°, 180°, 270°) dari pola HIRO
+    const HIRO_TEMPLATES = [HIRO_MATRIX_16];
+    for (let i = 1; i < 4; i++) {
+      HIRO_TEMPLATES.push(rotateMatrix90(HIRO_TEMPLATES[i - 1]));
+    }
+
+    // Kanvas pemrosesan visi komputer 2D ringan (160x120) untuk deteksi real-time
+    const visionCanvas = document.createElement('canvas');
+    visionCanvas.width = 160;
+    visionCanvas.height = 120;
+    const visionCtx = visionCanvas.getContext('2d', { willReadFrequently: true });
+
+    const arVideoEl = document.getElementById('ar-webcam-video');
+    let arMediaStream = null;
+    let arTestImageEl = null;
+    let arSimulatedDetect = false;
+
+    // Smoothing pose AR agar objek 3D menempel stabil dan tidak bergetar
+    const arPoseCurrent = {
+      visible: false,
+      missFrames: 0,
+      pos: new THREE.Vector3(0, -0.35, -8.5),
+      scale: 0.42,
+      rotZ: 0
+    };
+    const arPoseTarget = {
+      pos: new THREE.Vector3(0, -0.35, -8.5),
+      scale: 0.42,
+      rotZ: 0
+    };
+
+    /**
+     * Mendeteksi Marker HIRO secara mandiri menggunakan HTML5 Canvas 2D:
+     * 1. Konversi grayscale + Adaptive Thresholding
+     * 2. Connected Component Labeling (CCL) untuk mencari kandidat bingkai kotak hitam tebal
+     * 3. Verifikasi rasio bingkai hitam luar (25% tepi) + area putih dalam (50%)
+     * 4. Pencocokan korelasi 16x16 terhadap 4 rotasi matriks HIRO_TEMPLATES
+     */
+    function detectHiroMarkerOnSource(sourceEl, srcW, srcH) {
+      if (!sourceEl || !srcW || !srcH) return null;
+
+      const W = 160;
+      const H = Math.max(90, Math.round(W * (srcH / srcW)));
+      if (visionCanvas.width !== W || visionCanvas.height !== H) {
+        visionCanvas.width = W;
+        visionCanvas.height = H;
+      }
+
+      visionCtx.drawImage(sourceEl, 0, 0, W, H);
+      const imgData = visionCtx.getImageData(0, 0, W, H).data;
+
+      // 1. Grayscale & integral image untuk adaptive thresholding cepat
+      const gray = new Uint8Array(W * H);
+      const integral = new Uint32Array((W + 1) * (H + 1));
+
+      for (let y = 0; y < H; y++) {
+        let rowSum = 0;
+        for (let x = 0; x < W; x++) {
+          const idx = (y * W + x) * 4;
+          const g = (imgData[idx] * 77 + imgData[idx + 1] * 150 + imgData[idx + 2] * 29) >> 8;
+          gray[y * W + x] = g;
+          rowSum += g;
+          integral[(y + 1) * (W + 1) + (x + 1)] = integral[y * (W + 1) + (x + 1)] + rowSum;
+        }
+      }
+
+      // 2. Binarisasi adaptif (1 = gelap/hitam, 0 = terang/putih)
+      const bin = new Uint8Array(W * H);
+      const r = Math.max(6, Math.floor(W / 14));
+      for (let y = 0; y < H; y++) {
+        const y1 = Math.max(0, y - r);
+        const y2 = Math.min(H - 1, y + r);
+        for (let x = 0; x < W; x++) {
+          const x1 = Math.max(0, x - r);
+          const x2 = Math.min(W - 1, x + r);
+          const area = (x2 - x1 + 1) * (y2 - y1 + 1);
+          const sum = integral[(y2 + 1) * (W + 1) + (x2 + 1)]
+                    - integral[y1 * (W + 1) + (x2 + 1)]
+                    - integral[(y2 + 1) * (W + 1) + x1]
+                    + integral[y1 * (W + 1) + x1];
+          const mean = sum / area;
+          bin[y * W + x] = gray[y * W + x] < (mean - 14) ? 1 : 0;
+        }
+      }
+
+      // 3. Connected Component Labeling (BFS) untuk menemukan kotak hitam marker
+      const visited = new Uint8Array(W * H);
+      const queue = new Int32Array(W * H);
+      let bestMatch = null;
+
+      for (let y = 2; y < H - 2; y++) {
+        for (let x = 2; x < W - 2; x++) {
+          const start = y * W + x;
+          if (bin[start] === 0 || visited[start]) continue;
+
+          let head = 0, tail = 0;
+          queue[tail++] = start;
+          visited[start] = 1;
+
+          let minX = x, maxX = x, minY = y, maxY = y, count = 0;
+
+          while (head < tail) {
+            const p = queue[head++];
+            const px = p % W;
+            const py = (p - px) / W;
+            count++;
+            if (px < minX) minX = px;
+            if (px > maxX) maxX = px;
+            if (py < minY) minY = py;
+            if (py > maxY) maxY = py;
+
+            const neighbors = [p - 1, p + 1, p - W, p + W];
+            for (let k = 0; k < 4; k++) {
+              const np = neighbors[k];
+              if (np >= 0 && np < W * H && !visited[np] && bin[np] === 1) {
+                visited[np] = 1;
+                queue[tail++] = np;
+              }
+            }
+          }
+
+          const bw = maxX - minX + 1;
+          const bh = maxY - minY + 1;
+          if (bw < 18 || bh < 18 || bw > W * 0.92 || bh > H * 0.92) continue;
+
+          const aspect = bw / bh;
+          if (aspect < 0.65 || aspect > 1.45) continue;
+
+          // Bingkai kotak hitam berlubang memiliki fill ratio sekitar 0.35 - 0.85
+          const fillRatio = count / (bw * bh);
+          if (fillRatio < 0.30 || fillRatio > 0.88) continue;
+
+          // 4. Sampling grayscale area dalam (25%..75%) ke grid 16x16 + Otsu lokal (tahan bayangan & garis tebal)
+          const innerX = minX + bw * 0.25;
+          const innerY = minY + bh * 0.25;
+          const innerW = bw * 0.50;
+          const innerH = bh * 0.50;
+
+          const vals = new Float32Array(256);
+          let lo = 255, hi = 0;
+          for (let gr = 0; gr < 16; gr++) {
+            const sy = Math.min(H - 1, Math.floor(innerY + ((gr + 0.5) / 16) * innerH));
+            for (let gc = 0; gc < 16; gc++) {
+              const sx = Math.min(W - 1, Math.floor(innerX + ((gc + 0.5) / 16) * innerW));
+              const gv = gray[sy * W + sx];
+              vals[gr * 16 + gc] = gv;
+              if (gv < lo) lo = gv;
+              if (gv > hi) hi = gv;
+            }
+          }
+          // Tolak area datar/kontras rendah agar tidak salah deteksi objek polos
+          if (hi - lo < 38) continue;
+
+          // Ambang Otsu lokal atas 25 kandidat antara lo dan hi
+          let thr = (lo + hi) * 0.5;
+          let bestVar = -1;
+          for (let step = 0; step < 25; step++) {
+            const t = (lo + 5) + ((hi - lo - 10) * step) / 24;
+            let c0 = 0, s0 = 0, c1 = 0, s1 = 0;
+            for (let k = 0; k < 256; k++) {
+              const v = vals[k];
+              if (v < t) { c0++; s0 += v; } else { c1++; s1 += v; }
+            }
+            if (c0 < 13 || c1 < 13) continue;
+            const w0 = c0 / 256, w1 = c1 / 256;
+            const m0 = s0 / c0, m1 = s1 / c1;
+            const between = w0 * w1 * (m0 - m1) * (m0 - m1);
+            if (between > bestVar) { bestVar = between; thr = t; }
+          }
+
+          const sampled = Array.from({ length: 16 }, () => Array(16).fill(0));
+          let blackCells = 0;
+          for (let gr = 0; gr < 16; gr++) {
+            for (let gc = 0; gc < 16; gc++) {
+              const val = vals[gr * 16 + gc] < thr ? 1 : 0;
+              sampled[gr][gc] = val;
+              if (val === 1) blackCells++;
+            }
+          }
+
+          // Pola HIRO di dalam memiliki sekitar 20% - 62% sel hitam
+          const innerRatio = blackCells / 256;
+          if (innerRatio < 0.14 || innerRatio > 0.68) continue;
+
+          // Uji kemiripan terhadap 4 rotasi template HIRO
+          for (let mi = 0; mi < MK_ALL.length * 4; mi++) {
+            const rot = mi % 4, mid = (mi - rot) / 4;
+            const tmpl = MK_ALL[mid].t[rot];
+            let matches = 0;
+            for (let gr = 0; gr < 16; gr++) {
+              for (let gc = 0; gc < 16; gc++) {
+                if (sampled[gr][gc] === tmpl[gr][gc]) matches++;
+              }
+            }
+            const score = matches / 256;
+            if (score >= MK_ALL[mid].thr && (!bestMatch || score > bestMatch.score)) {
+              bestMatch = {
+                score,
+                rot,
+                id: mid,
+                cx: (minX + maxX) * 0.5 / W, // 0..1
+                cy: (minY + maxY) * 0.5 / H, // 0..1
+                sizeNorm: Math.max(bw / W, bh / H)
+              };
+            }
+          }
+        }
+      }
+
+      return bestMatch;
+    }
+
+    // Gambar Marker HIRO pada modal cetak/unduh yang 100% sinkron dengan HIRO_MATRIX_16
+    function renderHiroMarkerCanvas() {
+      const canvas = document.getElementById('hiro-marker-canvas');
+      if (!canvas) return;
+      const ctx = canvas.getContext('2d');
+      const size = canvas.width;
+
+      ctx.fillStyle = '#000000';
+      ctx.fillRect(0, 0, size, size);
+
+      const border = Math.floor(size * 0.25);
+      const innerSize = size - border * 2;
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(border, border, innerSize, innerSize);
+
+      const cell = innerSize / 16;
+      ctx.fillStyle = '#000000';
+      for (let r = 0; r < 16; r++) {
+        for (let c = 0; c < 16; c++) {
+          if (HIRO_MATRIX_16[r][c] === 1) {
+            ctx.fillRect(
+              Math.floor(border + c * cell),
+              Math.floor(border + r * cell),
+              Math.ceil(cell),
+              Math.ceil(cell)
+            );
+          }
+        }
+      }
+    }
+
+    function openMarkerModal() {
+      renderHiroMarkerCanvas();
+      const modal = document.getElementById('marker-modal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closeMarkerModal() {
+      const modal = document.getElementById('marker-modal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function downloadHiroMarker() {
+      renderHiroMarkerCanvas();
+      const canvas = document.getElementById('hiro-marker-canvas');
+      const exportCanvas = document.createElement('canvas');
+      exportCanvas.width = 480;
+      exportCanvas.height = 540;
+      const ectx = exportCanvas.getContext('2d');
+      ectx.fillStyle = '#ffffff';
+      ectx.fillRect(0, 0, 480, 540);
+      ectx.drawImage(canvas, 60, 50, 360, 360);
+      ectx.fillStyle = '#0f172a';
+      ectx.font = 'bold 20px monospace';
+      ectx.textAlign = 'center';
+      ectx.fillText('MARKER HIRO - CLOSED LOOP AR', 240, 465);
+
+      const link = document.createElement('a');
+      link.download = 'Marker_HIRO_ClosedLoop_AR.png';
+      link.href = exportCanvas.toDataURL('image/png');
+      link.click();
+      showToast("Marker HIRO berhasil diunduh! Cetak atau tampilkan di layar lain untuk dipindai.", "🏁");
+    }
+
+    async function startARCamera() {
+      arTestImageEl = null;
+      arSimulatedDetect = false;
+      updateSimMarkerButton();
+
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        showToast("Browser tidak mendukung akses kamera langsung. Gunakan 'Tes Scan Foto Marker' atau 'Simulasi Marker AR'.", "📷");
+        return;
+      }
+
+      try {
+        try {
+          arMediaStream = await navigator.mediaDevices.getUserMedia({
+            video: {
+              facingMode: { ideal: 'environment' },
+              width: { ideal: 640 },
+              height: { ideal: 480 }
+            },
+            audio: false
+          });
+        } catch (primaryErr) {
+          arMediaStream = await navigator.mediaDevices.getUserMedia({
+            video: true,
+            audio: false
+          });
+        }
+
+        arVideoEl.srcObject = arMediaStream;
+        arVideoEl.style.display = 'block';
+        await arVideoEl.play();
+        showToast("Kamera AR aktif! Arahkan ke marker M1-01 s.d. M3-01 atau HIRO (klik 'Marker' untuk melihat daftar).", "📷");
+      } catch (err) {
+        arVideoEl.style.display = 'none';
+        const isIframe = window.self !== window.top;
+        if (isIframe) {
+          showToast("Izin kamera dibatasi mode Preview iFrame. Buka di tab browser penuh, atau gunakan 'Tes Scan Foto Marker' / 'Simulasi Marker AR'.", "⚠️");
+        } else {
+          showToast("Izin kamera ditolak atau sedang dipakai aplikasi lain. Gunakan 'Tes Scan Foto Marker' untuk menguji deteksi AR.", "⚠️");
+        }
+      }
+    }
+
+    function stopARCamera() {
+      if (arMediaStream) {
+        arMediaStream.getTracks().forEach(track => track.stop());
+        arMediaStream = null;
+      }
+      arVideoEl.srcObject = null;
+      arVideoEl.style.display = 'none';
+    }
+
+    function triggerTestPhotoScan() {
+      if (state.appMode !== 'ar') setAppMode('ar', true);
+      document.getElementById('input-test-photo').click();
+    }
+
+    function handleTestPhotoUpload(event) {
+      const file = event.target.files && event.target.files[0];
+      if (!file) return;
+
+      const reader = new FileReader();
+      reader.onload = function (e) {
+        const img = new Image();
+        img.onload = function () {
+          stopARCamera();
+          arSimulatedDetect = false;
+          updateSimMarkerButton();
+          arTestImageEl = img;
+
+          const tex = new THREE.Texture(img);
+          tex.needsUpdate = true;
+          scene.background = tex;
+
+          showToast("Memindai marker AR (M1-01 s.d. M3-01 / HIRO) dari foto...", "🖼️");
+        };
+        img.src = e.target.result;
+      };
+      reader.readAsDataURL(file);
+      event.target.value = '';
+    }
+
+    function activateSimulatedARFromModal() {
+      if (state.appMode !== 'ar') setAppMode('ar', true);
+      if (!arSimulatedDetect) toggleSimulatedMarker();
+    }
+
+    function toggleSimulatedMarker() {
+      arSimulatedDetect = !arSimulatedDetect;
+      updateSimMarkerButton();
+
+      if (arSimulatedDetect) {
+        arPoseCurrent.visible = true;
+        arPoseTarget.pos.set(0, -0.55, -8.5);
+        arPoseTarget.scale = 0.46;
+        arPoseTarget.rotZ = 0;
+        arPoseCurrent.pos.copy(arPoseTarget.pos);
+        arPoseCurrent.scale = arPoseTarget.scale;
+        machineRoot.visible = true;
+        showToast("Simulasi Marker AR aktif! Model 3D menempel di depan kamera.", "🎯");
+      } else {
+        arPoseCurrent.visible = false;
+        machineRoot.visible = false;
+        hideToast();
+      }
+    }
+
+    function updateSimMarkerButton() {
+      const btn = document.getElementById('btn-sim-marker');
+      const txt = document.getElementById('text-sim-marker');
+      if (!btn || !txt) return;
+      if (arSimulatedDetect) {
+        btn.className = "px-3 py-1.5 rounded-xl bg-amber-500 text-slate-950 text-[11px] font-extrabold flex items-center gap-1 shadow";
+        txt.textContent = "Hentikan Simulasi";
+      } else {
+        btn.className = "px-3 py-1.5 rounded-xl glass-panel border-amber-400/50 text-[11px] font-extrabold text-amber-200 hover:bg-slate-800 flex items-center gap-1";
+        txt.textContent = "Simulasi Marker AR";
+      }
+    }
+
+    function toggleARMode() {
+      setAppMode(state.appMode === 'ar' ? 'studio' : 'ar');
+    }
+
+    function setAppMode(mode, skipCameraStart = false) {
+      if (state.appMode === mode) return;
+      state.appMode = mode;
+
+      const btnAR = document.getElementById('btn-scan-ar');
+      const iconAR = document.getElementById('icon-scan-ar');
+      const txtAR = document.getElementById('text-scan-ar');
+      const reticle = document.getElementById('ar-reticle-overlay');
+
+      if (mode === 'ar') {
+        btnAR.className = "px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-extrabold whitespace-nowrap transition-all flex items-center gap-1 bg-rose-500 text-white shadow";
+        iconAR.textContent = "⏹️";
+        txtAR.textContent = "Stop AR";
+
+        scene.background = null;
+        gridHelper.visible = false;
+        floorPlane.visible = false;
+        orbitState.enabled = false;
+
+        // Posisikan kamera tetap di titik asal untuk proyeksi AR langsung
+        camera.position.set(0, 0, 0);
+        camera.rotation.set(0, 0, 0);
+        camera.updateMatrixWorld();
+
+        arPoseCurrent.visible = false;
+        arPoseCurrent.missFrames = 0;
+        machineRoot.visible = false;
+        machineRoot.rotation.set(0.28, 0, 0);
+
+        reticle.classList.remove('hidden');
+        reticle.classList.add('flex');
+
+        if (window.innerWidth < 768 && state.isSheetOpen) {
+          toggleMobileSheet(false);
+        }
+
+        if (!skipCameraStart) startARCamera();
+      } else {
+        btnAR.className = "px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-extrabold whitespace-nowrap transition-all flex items-center gap-1 bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 hover:bg-emerald-500/30";
+        iconAR.textContent = "📷";
+        txtAR.textContent = "Scan AR";
+
+        if (state.isFrozen) toggleFreeze3D();
+        stopARCamera();
+        arTestImageEl = null;
+        arSimulatedDetect = false;
+        updateSimMarkerButton();
+
+        machineRoot.visible = true;
+        machineRoot.scale.setScalar(1.0);
+        machineRoot.position.set(0, 0, 0);
+        machineRoot.rotation.set(0, 0, 0);
+
+        scene.background = new THREE.Color(0x070c16);
+        gridHelper.visible = true;
+        floorPlane.visible = true;
+        orbitState.enabled = true;
+
+        reticle.classList.add('hidden');
+        reticle.classList.remove('flex');
+
+        orbitState.target.copy(orbitState.defaultTarget);
+        orbitState.spherical.radius = orbitState.defaultRadius;
+        orbitState.spherical.phi = orbitState.defaultPhi;
+        orbitState.spherical.theta = orbitState.defaultTheta;
+        syncStudioCamera();
+      }
+    }
+
+    // =========================================================================
+    // 6. MANAJEMEN MOBILE BOTTOM SHEET & TAB MATERI
+    // =========================================================================
+    function toggleMobileSheet(forceState) {
+      const targetState = typeof forceState === 'boolean' ? forceState : !state.isSheetOpen;
+      state.isSheetOpen = targetState;
+
+      const body = document.getElementById('sheet-body');
+      const label = document.getElementById('sheet-handle-label');
+      const hint = document.getElementById('sheet-state-hint');
+
+      if (state.isSheetOpen) {
+        if (state.isDetailOpen) closeComponentDetail(false);
+        body.classList.remove('hidden');
+        body.classList.add('flex');
+        label.textContent = "▼ Lipat Panel Kontrol";
+        hint.textContent = "Geser untuk opsi";
+      } else {
+        body.classList.add('hidden');
+        body.classList.remove('flex');
+        label.textContent = "▲ Buka Panel Kontrol";
+        hint.textContent = "Layar 3D / AR Bebas";
+      }
+    }
+
+    function selectMateriTab(tabIndex) {
+      state.activeTab = tabIndex;
+      const t1 = document.getElementById('tab-materi-1');
+      const t2 = document.getElementById('tab-materi-2');
+      const c1 = document.getElementById('content-materi-1');
+      const c2 = document.getElementById('content-materi-2');
+      const hudBar = document.getElementById('telemetry-pill-bar');
+
+      if (tabIndex === 1) {
+        t1.className = "min-h-[38px] px-2.5 py-1.5 rounded-xl text-xs font-extrabold transition-all bg-cyan-500 text-slate-950 shadow";
+        t2.className = "min-h-[38px] px-2.5 py-1.5 rounded-xl text-xs font-extrabold transition-all bg-slate-800/90 text-slate-300 hover:text-white";
+        c1.classList.remove('hidden');
+        c2.classList.add('hidden');
+        hudBar.classList.add('hidden');
+      } else {
+        t2.className = "min-h-[38px] px-2.5 py-1.5 rounded-xl text-xs font-extrabold transition-all bg-cyan-500 text-slate-950 shadow";
+        t1.className = "min-h-[38px] px-2.5 py-1.5 rounded-xl text-xs font-extrabold transition-all bg-slate-800/90 text-slate-300 hover:text-white";
+        c2.classList.remove('hidden');
+        c1.classList.add('hidden');
+        hudBar.classList.remove('hidden');
+        setLoopMode(true);
+      }
+
+      if (window.innerWidth < 768 && !state.isSheetOpen) {
+        toggleMobileSheet(true);
+      }
+    }
+
+    // =========================================================================
+    // 7. TAP-TO-EXPLAIN EKSKLUSIF (RAYCASTING KOMPONEN 3D)
+    // =========================================================================
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+    let pointerDownPos = { x: 0, y: 0 };
+
+    domEl.addEventListener('pointerdown', (e) => {
+      pointerDownPos = { x: e.clientX, y: e.clientY };
+    });
+
+    domEl.addEventListener('pointerup', (e) => {
+      const dist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
+      if (dist > 9 || !machineRoot.visible) return;
+
+      const rect = domEl.getBoundingClientRect();
+      pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+
+      raycaster.setFromCamera(pointer, camera);
+      const hits = raycaster.intersectObjects(interactiveMeshes, false);
+      if (hits.length > 0) {
+        const compKey = hits[0].object.userData.compKey;
+        if (compKey) {
+          openComponentDetail(compKey);
+        }
+      }
+    });
+
+    function openComponentDetail(key) {
+      state.selectedComp = key;
+      state.isDetailOpen = true;
+
+      if (window.innerWidth < 768) {
+        if (state.isSheetOpen) toggleMobileSheet(false);
+        document.getElementById('control-sheet').classList.add('hidden');
+      }
+
+      const info = COMPONENT_DATA[key][state.medium];
+      document.getElementById('comp-badge').textContent = info.badge;
+      document.getElementById('comp-pathway').textContent = info.pathway;
+      document.getElementById('comp-title').textContent = info.title;
+      document.getElementById('comp-func').textContent = info.func;
+      document.getElementById('comp-input').textContent = info.input;
+      document.getElementById('comp-output').textContent = info.output;
+      document.getElementById('comp-fault').textContent = info.fault;
+
+      document.getElementById('component-detail-card').classList.remove('hidden');
+
+      Object.entries(componentGroups).forEach(([k, grp]) => {
+        grp.scale.setScalar(k === key ? 1.07 : 1.0);
+      });
+    }
+
+    function closeComponentDetail(restoreSheet = true) {
+      state.isDetailOpen = false;
+      state.selectedComp = null;
+      document.getElementById('component-detail-card').classList.add('hidden');
+      if (restoreSheet) {
+        document.getElementById('control-sheet').classList.remove('hidden');
+      }
+      Object.values(componentGroups).forEach(grp => grp.scale.setScalar(1.0));
+    }
+
+    // =========================================================================
+    // 8. LABEL 3D MENGAMBANG KOMPAK
+    // =========================================================================
+    const labelConfigs = [
+      { key: 'power', text: '1. Sumber', localPos: new THREE.Vector3(-4.55, 2.0, 0), color: 'border-cyan-400 text-cyan-200' },
+      { key: 'conditioning', text: '2. FRL/Tangki', localPos: new THREE.Vector3(-2.95, 1.85, 0), color: 'border-sky-400 text-sky-200' },
+      { key: 'valve', text: '3. Katup 4/3', localPos: new THREE.Vector3(-1.15, 1.25, 0), color: 'border-indigo-400 text-indigo-200' },
+      { key: 'cylinder', text: '4. Silinder', localPos: new THREE.Vector3(2.15, 4.05, 0), color: 'border-white text-white' },
+      { key: 'sensor', text: '5. Sensor', localPos: new THREE.Vector3(3.45, 2.55, 0.2), color: 'border-amber-400 text-amber-200' },
+      { key: 'controller', text: '6. Kontroler', localPos: new THREE.Vector3(-1.15, 3.65, -0.35), color: 'border-emerald-400 text-emerald-200' }
+    ];
+
+    const labelsLayer = document.getElementById('labels-layer');
+    const labelElements = {};
+
+    labelConfigs.forEach(cfg => {
+      const el = document.createElement('div');
+      el.className = `label-3d px-2 py-0.5 rounded-md bg-slate-950/90 border ${cfg.color} text-[10px] sm:text-xs font-extrabold shadow whitespace-nowrap`;
+      el.textContent = cfg.text;
+      el.onclick = () => openComponentDetail(cfg.key);
+      labelsLayer.appendChild(el);
+      labelElements[cfg.key] = { el, localPos: cfg.localPos };
+    });
+
+    function update3DLabels() {
+      if (!state.showLabels || state.isDetailOpen || !machineRoot.visible) {
+        labelsLayer.style.display = 'none';
+        return;
+      }
+      labelsLayer.style.display = 'block';
+      machineRoot.updateMatrixWorld(true);
+
+      labelConfigs.forEach(cfg => {
+        const item = labelElements[cfg.key];
+        const worldPos = item.localPos.clone().applyMatrix4(machineRoot.matrixWorld);
+        const projected = worldPos.project(camera);
+
+        if (projected.z > 1) {
+          item.el.style.display = 'none';
+        } else {
+          item.el.style.display = 'block';
+          const x = (projected.x * 0.5 + 0.5) * window.innerWidth;
+          const y = (-(projected.y * 0.5) + 0.5) * window.innerHeight;
+          item.el.style.left = `${x}px`;
+          item.el.style.top = `${y}px`;
+        }
+      });
+    }
+
+    // =========================================================================
+    // 9. AKSI HEADER, FLUIDA, LOOP & GANGGUAN HOTS
+    // =========================================================================
+    function toggleFreeze3D() {
+      state.isFrozen = !state.isFrozen;
+      const btn = document.getElementById('btn-freeze');
+      document.getElementById('icon-freeze').textContent = state.isFrozen ? '🔒' : '🔓';
+      document.getElementById('text-freeze').textContent = state.isFrozen ? 'Terkunci' : 'Kunci 3D';
+
+      if (state.appMode === 'studio') {
+        orbitState.enabled = !state.isFrozen;
+      } else if (state.appMode === 'ar') {
+        if (state.isFrozen) {
+          machineRoot.visible = true;
+          showToast("Posisi objek 3D dikunci di layar! Aman saat marker tertutup tangan guru.", "🔒");
+        } else {
+          hideToast();
+        }
+      }
+
+      btn.className = state.isFrozen
+        ? "px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-extrabold whitespace-nowrap bg-amber-500 text-slate-950 transition-all flex items-center gap-1"
+        : "px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-extrabold whitespace-nowrap bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600/70 transition-all flex items-center gap-1";
+    }
+
+    function toggleXRay() {
+      state.isXRay = !state.isXRay;
+      const btn = document.getElementById('btn-xray');
+      cylBarrel.material.opacity = state.isXRay ? 0.28 : 0.92;
+      valveBodyMesh.material.opacity = state.isXRay ? 0.36 : 0.94;
+      btn.className = state.isXRay
+        ? "px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-extrabold whitespace-nowrap bg-cyan-500/25 text-cyan-300 border border-cyan-400/50 transition-all flex items-center gap-1"
+        : "px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-extrabold whitespace-nowrap bg-slate-800 text-slate-400 border border-slate-700 transition-all flex items-center gap-1";
+    }
+
+    function toggleLabels() {
+      state.showLabels = !state.showLabels;
+      const btn = document.getElementById('btn-labels');
+      btn.className = state.showLabels
+        ? "px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-extrabold whitespace-nowrap bg-cyan-500/25 text-cyan-300 border border-cyan-400/50 transition-all flex items-center gap-1"
+        : "px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-extrabold whitespace-nowrap bg-slate-800 text-slate-400 border border-slate-700 transition-all flex items-center gap-1";
+    }
+
+    function setMedium(med) {
+      state.medium = med;
+      const isPneu = med === 'pneumatic';
+
+      const btnP = document.getElementById('btn-media-pneumatic');
+      const btnH = document.getElementById('btn-media-hydraulic');
+      const badge = document.getElementById('badge-media-active');
+
+      if (isPneu) {
+        btnP.className = "min-h-[42px] px-3 py-2 rounded-xl text-xs font-extrabold bg-cyan-500 text-slate-950 shadow transition-all";
+        btnH.className = "min-h-[42px] px-3 py-2 rounded-xl text-xs font-extrabold bg-slate-800 text-slate-300 hover:bg-slate-700 border border-slate-700 transition-all";
+        badge.textContent = "PNEUMATIK";
+        badge.className = "inline-block text-[9px] sm:text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.2 rounded bg-cyan-500/20 text-cyan-300 border border-cyan-500/30";
+
+        compTankMesh.material.color.setHex(0x0284c7);
+        frlSubGroup.visible = true;
+        oilTankSubGroup.visible = false;
+        matPipeEnergy.color.setHex(0x0284c7);
+        topChamberFluid.material = matFluidAir;
+        pipeReturn.mesh.visible = false;
+
+        document.getElementById('legend-energy-line').className = "w-6 h-2 rounded-full bg-cyan-400 inline-block";
+        document.getElementById('legend-energy-text').textContent = "Jalur Energi (Udara Bertekanan)";
+        document.getElementById('legend-return-row').classList.add('hidden');
+        document.getElementById('legend-return-row').classList.remove('flex');
+      } else {
+        btnH.className = "min-h-[42px] px-3 py-2 rounded-xl text-xs font-extrabold bg-amber-500 text-slate-950 shadow transition-all";
+        btnP.className = "min-h-[42px] px-3 py-2 rounded-xl text-xs font-extrabold bg-slate-800 text-slate-300 hover:bg-slate-700 border border-slate-700 transition-all";
+        badge.textContent = "HIDROLIK";
+        badge.className = "inline-block text-[9px] sm:text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-300 border border-amber-500/30";
+
+        compTankMesh.material.color.setHex(0xb45309);
+        frlSubGroup.visible = false;
+        oilTankSubGroup.visible = true;
+        matPipeEnergy.color.setHex(0xd97706);
+        topChamberFluid.material = matFluidOil;
+        pipeReturn.mesh.visible = true;
+
+        document.getElementById('legend-energy-line').className = "w-6 h-2 rounded-full bg-amber-400 inline-block";
+        document.getElementById('legend-energy-text').textContent = "Jalur Energi (Oli Bertekanan)";
+        document.getElementById('legend-return-row').classList.remove('hidden');
+        document.getElementById('legend-return-row').classList.add('flex');
+      }
+
+      flowParticles.forEach(p => {
+        if (p.type === 'energy') p.mesh.material.color.setHex(isPneu ? 0x22d3ee : 0xfbbf24);
+        else if (p.type === 'return') p.mesh.visible = !isPneu;
+      });
+
+      if (state.selectedComp) openComponentDetail(state.selectedComp);
+    }
+
+    function setLoopMode(closed) {
+      state.isClosedLoop = closed;
+      const btnC = document.getElementById('btn-loop-closed');
+      const btnO = document.getElementById('btn-loop-open');
+      const badge = document.getElementById('loop-status-badge');
+      const desc = document.getElementById('loop-desc-text');
+
+      if (closed) {
+        btnC.className = "min-h-[42px] py-2 px-3 rounded-xl text-xs font-extrabold bg-emerald-500 text-slate-950 shadow transition-all";
+        btnO.className = "min-h-[42px] py-2 px-3 rounded-xl text-xs font-extrabold bg-slate-800 text-slate-300 hover:bg-slate-700 border border-slate-700 transition-all";
+        badge.textContent = "CLOSED LOOP";
+        badge.className = "text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40";
+        desc.textContent = "Sensor membaca posisi aktual piston secara kontinu dan mengirim sinyal umpan balik ke kontroler untuk mengoreksi posisi penekan hingga tepat di target.";
+        lineSigFeedback.visible = true;
+        feedbackParticles.forEach(p => p.mesh.visible = true);
+      } else {
+        btnO.className = "min-h-[42px] py-2 px-3 rounded-xl text-xs font-extrabold bg-rose-500 text-white shadow transition-all";
+        btnC.className = "min-h-[42px] py-2 px-3 rounded-xl text-xs font-extrabold bg-slate-800 text-slate-300 hover:bg-slate-700 border border-slate-700 transition-all";
+        badge.textContent = "OPEN LOOP";
+        badge.className = "text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-500/40";
+        desc.textContent = "Jalur sensor diputus secara visual! Kontroler membuka katup tanpa informasi posisi aktual sehingga posisi penekan tidak terkoreksi saat beban berubah.";
+        lineSigFeedback.visible = false;
+        feedbackParticles.forEach(p => p.mesh.visible = false);
+      }
+    }
+
+    function setSetpoint(val) {
+      state.setpoint = Number(val);
+      document.getElementById('slider-setpoint').value = state.setpoint;
+      document.getElementById('label-sp-val').textContent = `${state.setpoint} mm`;
+      document.getElementById('hud-setpoint').textContent = `${state.setpoint} mm`;
+    }
+
+    function togglePlayPause() {
+      state.isPlaying = !state.isPlaying;
+      const btn = document.getElementById('btn-play-pause');
+      document.getElementById('icon-play-pause').textContent = state.isPlaying ? '⏸️' : '▶️';
+      document.getElementById('text-play-pause').textContent = state.isPlaying ? 'Jeda' : 'Play';
+      btn.className = state.isPlaying
+        ? "min-h-[42px] py-2 px-2 rounded-xl text-xs font-extrabold bg-amber-500 text-slate-950 shadow flex items-center justify-center gap-1 transition-all"
+        : "min-h-[42px] py-2 px-2 rounded-xl text-xs font-extrabold bg-emerald-500 text-slate-950 shadow flex items-center justify-center gap-1 transition-all";
+    }
+
+    function toggleSlowMo() {
+      state.isSlowMo = !state.isSlowMo;
+      const btn = document.getElementById('btn-slowmo');
+      btn.className = state.isSlowMo
+        ? "min-h-[42px] py-2 px-2 rounded-xl text-xs font-extrabold bg-cyan-500 text-slate-950 flex items-center justify-center gap-1 transition-all"
+        : "min-h-[42px] py-2 px-2 rounded-xl text-xs font-extrabold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 flex items-center justify-center gap-1 transition-all";
+    }
+
+    function resetSimulation() {
+      state.actualPos = 0;
+      state.velocity = 0;
+      state.valveOpening = 0;
+      state.historyActual.fill(0);
+      state.historySetpoint.fill(state.setpoint);
+      setFaultMode('none');
+      if (!state.isPlaying) togglePlayPause();
+    }
+
+    function setFaultMode(mode) {
+      state.faultMode = mode;
+
+      ['none', 'load', 'sensor', 'pressure'].forEach(m => {
+        const b = document.getElementById(`fault-${m}`);
+        b.className = "min-h-[40px] w-full text-left px-3 py-2 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 flex items-center justify-between transition-all";
+      });
+
+      const activeBtn = document.getElementById(`fault-${mode}`);
+      const exp = document.getElementById('fault-explanation');
+
+      extraLoadMesh.visible = false;
+      lineSigFeedbackMat.color.setHex(0xfacc15);
+      statusLed.material.color.setHex(0x10b981);
+
+      if (mode === 'none') {
+        activeBtn.className = "min-h-[40px] w-full text-left px-3 py-2 rounded-xl text-xs font-bold bg-emerald-500/20 border border-emerald-500/50 text-emerald-200 flex items-center justify-between";
+        exp.innerHTML = "<strong>Kondisi Normal:</strong> Kontroler membandingkan setpoint (100 mm) dengan pembacaan sensor. Saat error mengecil menuju 0 mm, katup proporsional menutup aliran secara bertahap.";
+      } else if (mode === 'load') {
+        activeBtn.className = "min-h-[40px] w-full text-left px-3 py-2 rounded-xl text-xs font-bold bg-amber-500/25 border border-amber-400 text-amber-200 flex items-center justify-between";
+        extraLoadMesh.visible = true;
+        state.velocity -= (state.medium === 'pneumatic' ? 56 : 22);
+        exp.innerHTML = "<strong>Beban Bertambah:</strong> Pemberat mendorong piston mundur (~95 mm), memunculkan Error = 5 mm sehingga kontroler membuka katup lebih besar untuk mengoreksi posisi kembali ke 100 mm.";
+      } else if (mode === 'sensor') {
+        activeBtn.className = "min-h-[40px] w-full text-left px-3 py-2 rounded-xl text-xs font-bold bg-rose-500/25 border border-rose-500 text-rose-200 flex items-center justify-between danger-pulse";
+        lineSigFeedbackMat.color.setHex(0xef4444);
+        statusLed.material.color.setHex(0xef4444);
+        exp.innerHTML = "<strong>Sinyal Sensor Terputus:</strong> Sinyal umpan balik terbaca <strong>0 mm</strong>! Pembanding mengira Error = 100 mm terus-menerus sehingga katup dibuka penuh dan piston terus mendorong melewati target (overshoot).";
+      } else if (mode === 'pressure') {
+        activeBtn.className = "min-h-[40px] w-full text-left px-3 py-2 rounded-xl text-xs font-bold bg-orange-500/25 border border-orange-400 text-orange-200 flex items-center justify-between";
+        exp.innerHTML = "<strong>Tekanan Sumber Drop:</strong> Gerak melambat dan gaya dorong fluida tidak cukup melawan beban sehingga piston gagal mencapai setpoint (menyisakan steady-state error).";
+      }
+    }
+
+    // =========================================================================
+    // 10. MODEL FISIKA CLOSED LOOP & GRAFIK KURVA RESPONS
+    // =========================================================================
+    const chartCanvas = document.getElementById('response-chart');
+    const ctxChart = chartCanvas.getContext('2d');
+
+    function stepPhysics(dt) {
+      if (!state.isPlaying) return;
+      const effectiveDt = state.isSlowMo ? dt * 0.25 : dt;
+      state.clockTime += effectiveDt;
+
+      let measuredPos = state.actualPos;
+      if (!state.isClosedLoop || state.faultMode === 'sensor') {
+        measuredPos = 0;
+      }
+
+      const error = state.setpoint - measuredPos;
+      // Udara pneumatik lebih kompresibel (sedikit membal/overshoot ringan), oli hidrolik lebih kaku & presisi
+      const isPneu = state.medium === 'pneumatic';
+      const Kp = (isPneu ? 0.048 : 0.058) * state.kpMul;
+      let controlSignal = THREE.MathUtils.clamp(error * Kp, -1, 1);
+
+      if (!state.isClosedLoop) controlSignal = 0.85;
+
+      state.valveOpening += (controlSignal - state.valveOpening) * Math.min(1, effectiveDt * 12);
+
+      const supplyFactor = state.faultMode === 'pressure' ? 0.34 : 1.0;
+      const maxForce = (isPneu ? 195 : 345) * supplyFactor;
+      const damping = isPneu ? 1.85 : 5.9;
+      const loadResistance = state.faultMode === 'load' ? 90 : 22;
+
+      const driveForce = state.valveOpening * maxForce;
+      const netForce = driveForce - loadResistance - (state.velocity * damping);
+
+      state.velocity += netForce * effectiveDt;
+      state.actualPos += state.velocity * effectiveDt;
+
+      if (state.actualPos < 0) {
+        state.actualPos = 0;
+        if (state.velocity < 0) state.velocity = 0;
+      }
+      if (state.actualPos > 120) {
+        state.actualPos = 120;
+        if (state.velocity > 0) state.velocity = 0;
+      }
+
+      state.historyActual.push(state.actualPos);
+      state.historyActual.shift();
+      state.historySetpoint.push(state.setpoint);
+      state.historySetpoint.shift();
+
+      // Sinkronkan gerak 3D piston dan slider sensor LVDT (0 mm -> y:3.15, 120 mm -> y:1.85)
+      const strokeMeters = (state.actualPos / 120) * 1.3;
+      pistonAssembly.position.y = 3.15 - strokeMeters;
+      sensorSlider.position.y = 1.85 - strokeMeters;
+
+      const fluidHeight = Math.max(0.06, 0.25 + strokeMeters);
+      topChamberFluid.scale.y = fluidHeight;
+      topChamberFluid.position.y = 3.37 - fluidHeight * 0.5;
+
+      // Geser spool internal katup proporsional sesuai besar sinyal kontrol
+      spoolGroup.position.x = state.valveOpening * 0.26;
+
+      // Perbarui HUD Telemetri
+      document.getElementById('hud-actual').textContent = `${state.actualPos.toFixed(1)} mm`;
+      const errEl = document.getElementById('hud-error');
+      errEl.textContent = `${error.toFixed(1)} mm`;
+
+      if (Math.abs(error) < 2.0 && state.faultMode !== 'sensor') {
+        errEl.className = "font-mono text-[11px] sm:text-sm font-extrabold text-emerald-400";
+      } else if (state.faultMode === 'sensor' || Math.abs(error) > 25) {
+        errEl.className = "font-mono text-[11px] sm:text-sm font-extrabold text-rose-400";
+      } else {
+        errEl.className = "font-mono text-[11px] sm:text-sm font-extrabold text-amber-400";
+      }
+
+      document.getElementById('hud-valve').textContent = `${Math.round(Math.abs(state.valveOpening) * 100)}%`;
+      drawResponseChart();
+    }
+
+    function drawResponseChart() {
+      const w = chartCanvas.width;
+      const h = chartCanvas.height;
+      ctxChart.clearRect(0, 0, w, h);
+
+      ctxChart.strokeStyle = 'rgba(51, 65, 85, 0.45)';
+      ctxChart.lineWidth = 1;
+      [0.25, 0.5, 0.75].forEach(ratio => {
+        ctxChart.beginPath();
+        ctxChart.moveTo(0, h * ratio);
+        ctxChart.lineTo(w, h * ratio);
+        ctxChart.stroke();
+      });
+
+      const maxVal = 125;
+
+      // Garis Target Setpoint
+      ctxChart.strokeStyle = '#22d3ee';
+      ctxChart.lineWidth = 1.5;
+      ctxChart.setLineDash([4, 3]);
+      ctxChart.beginPath();
+      state.historySetpoint.forEach((val, idx) => {
+        const x = (idx / (state.historySetpoint.length - 1)) * w;
+        const y = h - (val / maxVal) * (h - 8) - 4;
+        if (idx === 0) ctxChart.moveTo(x, y);
+        else ctxChart.lineTo(x, y);
+      });
+      ctxChart.stroke();
+      ctxChart.setLineDash([]);
+
+      // Garis Posisi Aktual
+      ctxChart.strokeStyle = '#34d399';
+      ctxChart.lineWidth = 2.2;
+      ctxChart.beginPath();
+      state.historyActual.forEach((val, idx) => {
+        const x = (idx / (state.historyActual.length - 1)) * w;
+        const y = h - (val / maxVal) * (h - 8) - 4;
+        if (idx === 0) ctxChart.moveTo(x, y);
+        else ctxChart.lineTo(x, y);
+      });
+      ctxChart.stroke();
+    }
+
+    function animateParticles(dt) {
+      if (!state.isPlaying) return;
+      const speedMult = state.isSlowMo ? 0.25 : 1.0;
+      const energySpeed = (0.16 + Math.abs(state.valveOpening) * 0.84) * dt * speedMult;
+
+      flowParticles.forEach(p => {
+        if (p.type === 'return' && state.medium === 'pneumatic') {
+          p.mesh.visible = false;
+          return;
+        }
+        p.mesh.visible = true;
+        const spd = p.type === 'signal' ? 0.55 * dt * speedMult : energySpeed;
+        p.t = (p.t + spd) % 1;
+        p.mesh.position.copy(p.curve.getPointAt(p.t));
+      });
+
+      if (state.isClosedLoop && state.faultMode !== 'sensor') {
+        feedbackParticles.forEach(p => {
+          p.mesh.visible = true;
+          p.mesh.material.color.setHex(0xfacc15);
+          p.t = (p.t + 0.65 * dt * speedMult) % 1;
+          p.mesh.position.copy(p.curve.getPointAt(p.t));
+        });
+      } else {
+        const blink = Math.floor(state.clockTime * 6) % 2 === 0;
+        feedbackParticles.forEach(p => {
+          p.mesh.visible = state.isClosedLoop && blink;
+          p.mesh.material.color.setHex(0xef4444);
+        });
+      }
+    }
+
+    // =========================================================================
+    // 11. PELACAKAN WEBAR & LOOP ANIMASI UTAMA
+    // =========================================================================
+    function updateWebARTracking() {
+      if (state.appMode !== 'ar') return;
+
+      if (!arSimulatedDetect && !state.isFrozen) {
+        let hit = null;
+        if (arTestImageEl && arTestImageEl.complete && arTestImageEl.naturalWidth > 0) {
+          hit = detectHiroMarkerOnSource(arTestImageEl, arTestImageEl.naturalWidth, arTestImageEl.naturalHeight);
+        } else if (arVideoEl && arVideoEl.readyState >= 2 && arVideoEl.videoWidth > 0) {
+          hit = detectHiroMarkerOnSource(arVideoEl, arVideoEl.videoWidth, arVideoEl.videoHeight);
+        }
+
+        if (hit) {
+          arPoseCurrent.visible = true;
+          arPoseCurrent.missFrames = 0;
+          mkVote(hit.id);
+
+          // Petakan koordinat pusat marker (0..1) & ukuran ke ruang 3D kamera
+          const ndcX = (hit.cx - 0.5) * 2;
+          const ndcY = -(hit.cy - 0.5) * 2;
+          const distZ = 8.5;
+          const vFovRad = THREE.MathUtils.degToRad(camera.fov);
+          const viewH = 2 * Math.tan(vFovRad * 0.5) * distZ;
+          const viewW = viewH * camera.aspect;
+
+          arPoseTarget.pos.set(ndcX * (viewW * 0.5), ndcY * (viewH * 0.5) - 0.45, -distZ);
+          arPoseTarget.scale = THREE.MathUtils.clamp(hit.sizeNorm * 1.35, 0.25, 0.85);
+          arPoseTarget.rotZ = -hit.rot * (Math.PI * 0.5);
+        } else {
+          arPoseCurrent.missFrames++;
+          // Toleransi 10 frame agar tidak berkedip saat cahaya berubah sesaat
+          if (arPoseCurrent.missFrames > 10) {
+            arPoseCurrent.visible = false;
+          }
+        }
+      }
+
+      const detected = arPoseCurrent.visible || state.isFrozen;
+      machineRoot.visible = detected;
+
+      if (detected && !state.isFrozen) {
+        arPoseCurrent.pos.lerp(arPoseTarget.pos, 0.28);
+        arPoseCurrent.scale += (arPoseTarget.scale - arPoseCurrent.scale) * 0.28;
+        machineRoot.position.copy(arPoseCurrent.pos);
+        machineRoot.scale.setScalar(arPoseCurrent.scale);
+        machineRoot.rotation.set(0.28, 0, arPoseTarget.rotZ);
+      }
+
+      if (detected !== state.markerDetected) {
+        state.markerDetected = detected;
+        const pill = document.getElementById('ar-status-pill');
+        const dot = document.getElementById('ar-status-dot');
+        const text = document.getElementById('ar-status-text');
+        const box = document.getElementById('ar-reticle-box');
+        const laser = document.getElementById('ar-laser-line');
+
+        if (detected) {
+          pill.className = "mt-3 px-3.5 py-1.5 rounded-full glass-panel border-emerald-400 flex items-center gap-2 shadow-xl max-w-[92vw]";
+          dot.className = "w-2.5 h-2.5 rounded-full bg-emerald-400 shrink-0";
+          text.textContent = "Marker terdeteksi! Mesin 3D aktif";
+          text.className = "text-[11px] sm:text-xs font-extrabold tracking-wide text-emerald-300 truncate";
+          box.classList.add('opacity-20');
+          laser.classList.add('hidden');
+        } else {
+          pill.className = "mt-3 px-3.5 py-1.5 rounded-full glass-panel border-cyan-500/50 flex items-center gap-2 shadow-xl max-w-[92vw]";
+          dot.className = "w-2.5 h-2.5 rounded-full bg-amber-400 animate-ping shrink-0";
+          text.textContent = "Mencari marker M1-01 s.d. M3-01 / HIRO..."; mkCur = -1; mkN = 0;
+          text.className = "text-[11px] sm:text-xs font-extrabold tracking-wide text-cyan-200 truncate";
+          box.classList.remove('opacity-20');
+          laser.classList.remove('hidden');
+        }
+      }
+    }
+
+    let lastTime = performance.now();
+    function animateLoop(now) {
+      requestAnimationFrame(animateLoop);
+      try {
+        const dt = Math.min((now - lastTime) / 1000, 0.05);
+        lastTime = now;
+
+        updateWebARTracking();
+        stepPhysics(dt);
+        animateParticles(dt);
+        update3DLabels();
+        renderer.render(scene, camera);
+      } catch (err) {
+        console.error("Render loop error:", err);
+      }
+    }
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      if (state.appMode === 'studio') syncStudioCamera();
+    });
+
+    window.onload = function () {
+      try {
+        renderHiroMarkerCanvas();
+        animateLoop(performance.now());
+      } catch (err) {
+        showToast("Terjadi kendala saat memulai visualisasi 3D: " + err.message, "⚠️");
+      }
+    };
+  /* ===== LAB KONSEP (visual interaktif dari modul) ===== */
+const LB=document.getElementById('lab-body'),CD='bg-slate-900/85 border border-slate-800 rounded-xl p-3 mb-3',BT='px-3 py-2 rounded-xl text-xs font-extrabold bg-slate-800 border border-slate-600 text-slate-100 ',H3='text-sm font-extrabold mb-1.5 ';
+const lbF=(x,d=1)=>x.toLocaleString('id-ID',{maximumFractionDigits:d});
+function openLab(i=0){document.getElementById('lab-modal').classList.replace('hidden','flex');labTab(i)}
+function closeLab(){document.getElementById('lab-modal').classList.replace('flex','hidden')}
+function labTab(i){document.querySelectorAll('#lab-tabs button').forEach((b,k)=>b.className='shrink-0 px-3 py-2 rounded-xl text-xs font-extrabold '+(k==i?'bg-cyan-500 text-slate-950':'bg-slate-800 text-slate-300'));[labBlok,labGaya,labGangguan,labKuis,labMis][i]();LB.scrollTop=0}
+function setKp(v){state.kpMul=+v;document.getElementById('kp-val').textContent='×'+(+v).toFixed(1)+' ('+lbF(0.05*v,3)+' V/mm)';document.getElementById('kp-hint').textContent=v<=0.6?'Kp kecil: respons lambat, dapat berhenti sebelum target.':v<=1.6?'Kp sedang: respons cukup cepat, overshoot kecil.':'Kp terlalu besar: overshoot dan osilasi. Bandingkan juga pneumatik dengan hidrolik.'}
+
+/* 1. Rakit diagram blok */
+const lbNM=['Pembanding','Kontroler','Katup proporsional','Silinder','Sensor posisi','Sumber tenaga'],lbSM={s1:0,s2:1,s3:2,s4:3,s5:4,s6:5},lbBank=[...lbNM,'Limit switch'].sort(()=>Math.random()-.5);let lbPl={},lbSel=null;
+function labBlok(){const S=(s,x,y)=>`<g class="lb-s" data-s="${s}" onclick="lbSlot('${s}')" style="cursor:pointer"><rect x="${x}" y="${y}" width="130" height="50" rx="8" fill="#0f172a" stroke="#94a3b8" stroke-width="2" stroke-dasharray="5 3"/><text x="${x+65}" y="${y+30}" fill="#e2e8f0" font-size="13" font-weight="700" text-anchor="middle" pointer-events="none"></text></g>`,A=(c,id)=>`<marker id="${id}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" fill="${c}"/></marker>`;
+LB.innerHTML=`<div class="${CD}"><h3 class="${H3}text-cyan-300">Rakit diagram blok pengatur posisi</h3><p class="text-xs text-slate-300 mb-2">Ketuk satu blok, lalu ketuk kotak tujuannya. Ketuk kotak terisi untuk mengosongkan. Ada satu blok pengecoh.</p><div id="lb-bank" class="flex flex-wrap gap-1.5 mb-2"></div>
+<svg viewBox="0 0 400 350" class="w-full max-w-md mx-auto"><defs>${A('#facc15','ay')}${A('#22d3ee','ac')}${A('#94a3b8','ag')}</defs>
+<g fill="none" stroke="#facc15" stroke-width="2.5" stroke-dasharray="6 4" marker-end="url(#ay)"><path d="M85 38V60"/><path d="M85 110V150"/><path d="M150 175H250"/><path d="M20 275H8V85H20"/></g>
+<g fill="none" stroke="#22d3ee" stroke-width="7" marker-end="url(#ac)"><path d="M315 110V148"/><path d="M315 200V248"/></g>
+<g fill="none" stroke="#94a3b8" stroke-width="2.5" marker-end="url(#ag)"><path d="M250 275H150"/><path d="M315 300V324"/></g>
+<text x="85" y="28" fill="#facc15" font-size="14" font-weight="800" text-anchor="middle">SP</text><text x="315" y="344" fill="#e2e8f0" font-size="14" font-weight="800" text-anchor="middle">PV (posisi aktual)</text><text x="85" y="238" fill="#facc15" font-size="12" text-anchor="middle">umpan balik</text><text x="325" y="132" fill="#22d3ee" font-size="12">energi</text>
+${S('s1',20,60)}${S('s2',20,150)}${S('s3',250,150)}${S('s4',250,250)}${S('s5',20,250)}${S('s6',250,60)}</svg>
+<p class="text-[11px] text-slate-400 mt-1">Garis tebal cyan = jalur energi. Putus-putus kuning = jalur informasi.</p>
+<div class="flex gap-2 mt-2"><button class="${BT}!bg-cyan-500 !text-slate-950" onclick="lbCheck()">Periksa</button><button class="${BT}" onclick="lbPl={};lbSel=null;lbR()">Ulang</button></div><p id="lb-msg" class="text-xs font-bold text-amber-300 mt-2 leading-relaxed"></p></div>`;lbR()}
+function lbR(){const u=Object.values(lbPl);document.getElementById('lb-bank').innerHTML=lbBank.filter(n=>!u.includes(n)).map(n=>`<button onclick="lbSel='${n}';lbR()" class="${BT}${n==lbSel?'!bg-cyan-500 !text-slate-950':''}">${n}</button>`).join('');document.querySelectorAll('.lb-s').forEach(g=>{g.querySelector('text').textContent=lbPl[g.dataset.s]||'?';g.querySelector('rect').setAttribute('stroke','#94a3b8');g.querySelector('rect').setAttribute('stroke-dasharray','5 3')});document.getElementById('lb-msg').textContent=''}
+function lbSlot(s){if(lbPl[s])delete lbPl[s];else if(lbSel){lbPl[s]=lbSel;lbSel=null}lbR()}
+function lbCheck(){let ok=0;document.querySelectorAll('.lb-s').forEach(g=>{const s=g.dataset.s,good=lbPl[s]==lbNM[lbSM[s]],r=g.querySelector('rect');ok+=good;if(lbPl[s]){r.setAttribute('stroke',good?'#34d399':'#fb7185');r.setAttribute('stroke-dasharray','0')}});let m=ok+' dari 6 benar.';if(lbPl.s5=='Limit switch')m+=' Limit switch hanya mengenali satu titik, bukan posisi sepanjang langkah.';if(ok==6)m+=' Lengkap! Sensor dan jalur kembali ke pembanding itulah yang membuatnya closed loop. Lihat rangkaian aslinya di layar 3D.';document.getElementById('lb-msg').textContent=m}
+
+/* 2. Gaya silinder & pilihan teknologi */
+function labGaya(){LB.innerHTML=`<div class="${CD}"><h3 class="${H3}text-cyan-300">A. Hitung gaya F = P × A</h3><label class="text-xs text-slate-300">Diameter piston: <b id="lg-dv" class="font-mono text-white">50</b> mm<input id="lg-d" type="range" min="10" max="200" value="50" class="w-full accent-cyan-400" oninput="lgR()"></label><div id="lg-a" class="text-xs font-mono text-slate-200 mt-2 leading-relaxed"></div></div>
+<div class="${CD}"><h3 class="${H3}text-amber-300">B. Gaya dibutuhkan, berapa diameter silinder?</h3><label class="text-xs text-slate-300">Gaya: <b id="lg-fv" class="font-mono text-white">20</b> kN<input id="lg-f" type="range" min="1" max="50" value="20" class="w-full accent-amber-400" oninput="lgR()"></label>
+<svg viewBox="0 0 420 190" class="w-full max-w-md mx-auto"><circle id="lg-ca" cx="110" cy="85" fill="rgba(34,211,238,.12)" stroke="#22d3ee" stroke-width="4"/><circle id="lg-co" cx="310" cy="85" fill="rgba(245,158,11,.12)" stroke="#f59e0b" stroke-width="4"/><text id="lg-ta" x="110" y="182" fill="#67e8f9" font-size="14" font-weight="700" text-anchor="middle"></text><text id="lg-to" x="310" y="182" fill="#fcd34d" font-size="14" font-weight="700" text-anchor="middle"></text></svg><p id="lg-b" class="text-xs text-slate-200 leading-relaxed"></p></div>`;lgR()}
+function lgR(){const d=+document.getElementById('lg-d').value,F=+document.getElementById('lg-f').value,A=Math.PI*d*d/4e6,dr=P=>Math.sqrt(4*F*1000/(Math.PI*P))*1000,da=dr(6e5),dh=dr(1e7),g=id=>document.getElementById(id);g('lg-dv').textContent=d;g('lg-fv').textContent=F;
+g('lg-a').innerHTML=`A = π × (${d/1000})² / 4 = ${lbF(A,5)} m²<br>Udara 6 bar → F = <b class="text-cyan-300">${lbF(6e5*A,0)} N</b><br>Oli 100 bar → F = <b class="text-amber-300">${lbF(1e7*A,0)} N</b>`;
+g('lg-ca').setAttribute('r',da*.25);g('lg-co').setAttribute('r',dh*.25);g('lg-ta').textContent='Pneumatik Ø '+lbF(da,0)+' mm';g('lg-to').textContent='Hidrolik Ø '+lbF(dh,0)+' mm';
+g('lg-b').innerHTML=`Untuk ${F} kN, pneumatik butuh Ø ${lbF(da,0)} mm, hidrolik cukup Ø ${lbF(dh,0)} mm. `+(F>=5?'Hidrolik jauh lebih ringkas dan posisinya kaku, tetapi butuh pompa, tangki, perawatan oli, dan pencegahan kebocoran.':'Pada gaya sekecil ini pneumatik masih wajar: bersih dan sederhana.')}
+
+/* 3. Gangguan & pengaman */
+const lbST=['Amankan sistem: matikan sumber tekanan, buang tekanan sisa','Catat gejala: apa, kapan, kondisi apa','Telusuri jalur energi: sumber, tekanan, selang, sambungan','Telusuri jalur informasi: kabel sensor, sinyal, kontroler','Periksa katup dan aktuator','Uji perbaikan, lalu catat hasilnya'],lbG={'Gerak lambat':['Tekanan atau aliran kurang','Periksa tekanan sumber dan hambatan'],'Posisi tidak stabil':['Penguatan terlalu besar atau sinyal terganggu','Amati respons dan periksa sinyal'],'Tidak bergerak':['Sumber mati, katup atau kabel bermasalah','Telusuri sumber, sinyal, lalu katup'],'Posisi terbaca salah':['Sensor bergeser atau rusak','Bandingkan dengan pengukuran manual']};let lbN=0,lbSO=[];
+function labGangguan(){lbN=0;lbSO=[0,1,2,3,4,5].sort(()=>Math.random()-.5);LB.innerHTML=`<div class="${CD}"><h3 class="${H3}text-rose-300">A. Sensor 4–20 mA (langkah 200 mm, SP 100 mm)</h3><label class="text-xs text-slate-300">Arus sensor: <b id="lg-mv" class="font-mono text-white">12</b> mA<input id="lg-ma" type="range" min="0" max="20" step="0.5" value="12" class="w-full accent-rose-400" oninput="lgMa()"></label><p id="lg-o" class="text-xs mt-2 leading-relaxed"></p></div>
+<div class="${CD}"><h3 class="${H3}text-amber-300">B. Urutkan langkah analisis gangguan</h3><div id="lb-st" class="flex flex-col gap-1.5"></div><ol id="lb-ord" class="list-decimal pl-5 text-xs text-emerald-300 mt-2 space-y-1"></ol><p id="lb-m6" class="text-xs font-bold text-amber-300 mt-1"></p></div>
+<div class="${CD}"><h3 class="${H3}text-cyan-300">C. Gejala dan dugaan penyebab</h3><select id="lb-gj" class="w-full bg-slate-800 border border-slate-600 text-slate-100 rounded-xl p-2 text-xs" onchange="lbGj()">${Object.keys(lbG).map(k=>`<option>${k}</option>`).join('')}</select><p id="lb-gjo" class="text-xs text-slate-200 mt-2 leading-relaxed"></p></div>`;lgMa();lbStR();lbGj()}
+function lgMa(){const m=+document.getElementById('lg-ma').value,p=(m-4)/16*200;document.getElementById('lg-mv').textContent=m;document.getElementById('lg-o').innerHTML=m<4?`<span class="text-rose-300 font-bold">Di bawah 4 mA: sensor atau kabel putus. Hentikan katup! Tanpa pengaman, kontroler membaca 0 mm, error 100 mm, u = 5 V, dan silinder didorong sampai ujung langkah.</span>`:`Posisi terbaca ${lbF(p)} mm · error ${lbF(100-p)} mm · u = ${lbF(.05*(100-p),2)} V`}
+function lbStR(){document.getElementById('lb-st').innerHTML=lbSO.filter(i=>i>=lbN).map(i=>`<button class="${BT} text-left" onclick="lbStC(${i})">${lbST[i]}</button>`).join('')}
+function lbStC(i){if(i==lbN){document.getElementById('lb-ord').innerHTML+=`<li>${lbST[i]}</li>`;lbN++;document.getElementById('lb-m6').textContent=lbN==6?'Urutan benar. Keselamatan selalu langkah pertama.':'';lbStR()}else document.getElementById('lb-m6').textContent='Belum. Apa yang harus dilakukan lebih dulu?'}
+function lbGj(){const g=lbG[document.getElementById('lb-gj').value];document.getElementById('lb-gjo').innerHTML=`<b>Dugaan:</b> ${g[0]}.<br><b>Cara memeriksa:</b> ${g[1]}. Amankan sistem lebih dulu. Uji di 3D lewat Materi 2 › Simulasi Gangguan.`}
+
+/* 4. Kuis (bank soal PG) */
+const lbQ=[['Ciri utama sistem closed loop adalah adanya...',['timer','umpan balik dari sensor','kompresor','katup pembuang'],1,'Umpan balik sensor membuat hasil dibandingkan dengan setpoint.'],['Komponen yang membandingkan setpoint dengan nilai aktual lalu menentukan sinyal koreksi adalah...',['sensor posisi','aktuator','kontroler','regulator'],2,'Itu tugas kontroler. Sensor hanya mengukur.'],['Silinder maju lalu mundur setelah menyentuh limit switch. Sistem ini...',['closed loop karena memakai sensor','belum closed loop karena tidak membaca posisi sepanjang langkah','closed loop karena memakai katup','open loop karena tidak memakai silinder'],1,'Limit switch hanya mengenali satu titik.'],['Alasan utama hidrolik lebih presisi daripada pneumatik adalah...',['oli hampir tidak termampatkan','oli lebih murah','tekanannya lebih rendah','tidak memerlukan katup'],0,'Udara termampatkan dan bekerja seperti pegas; oli hampir tidak.'],['Pada pneumatik udara dibuang ke atmosfer, sedangkan pada hidrolik oli...',['dibuang ke tanah','dibakar','kembali ke tangki','disimpan di silinder'],2,'Oli bersirkulasi kembali ke tangki.'],['Setpoint 100 mm, posisi aktual 90 mm, Kp = 0,05 V/mm. Sinyal koreksi adalah...',['0,5 V','1 V','5 V','10 V'],0,'e = 100 − 90 = 10 mm; u = 0,05 × 10 = 0,5 V.'],['Penguatan yang terlalu besar menyebabkan...',['respons sangat lambat','overshoot dan osilasi','error selalu nol','sensor rusak'],1,'Coba geser slider Kp di Materi 2 untuk melihatnya.'],['Tindakan pertama sebelum melepas sambungan selang bertekanan adalah...',['menaikkan tekanan','meraba kebocoran dengan tangan','mematikan sumber tekanan dan membuang tekanan sisa','menambah pelumas'],2,'Keselamatan dulu. Semburan oli bertekanan dapat menembus kulit.']];let lbQi=0,lbSc=0;
+function labKuis(){lbQi=0;lbSc=0;lbQR()}
+function lbQR(){if(lbQi>=lbQ.length){LB.innerHTML=`<div class="${CD} text-center"><div class="text-3xl font-extrabold text-cyan-300 font-mono">${lbSc}/${lbQ.length}</div><p class="text-xs text-slate-300 my-2">${lbSc>=7?'Sangat baik! Lanjutkan ke skenario gangguan di Materi 2.':lbSc>=5?'Cukup baik. Ulangi bagian yang keliru lewat 3D dan Lab.':'Pelajari lagi Materi 1 dan 2 di layar 3D, lalu ulangi kuis.'}</p><button class="${BT}" onclick="labKuis()">Ulangi kuis</button></div>`;return}
+const q=lbQ[lbQi];LB.innerHTML=`<div class="${CD}"><div class="text-[11px] text-slate-400 mb-1">Soal ${lbQi+1} dari ${lbQ.length}</div><p class="text-sm font-bold text-white mb-2">${q[0]}</p><div id="lb-opt" class="flex flex-col gap-1.5">${q[1].map((o,i)=>`<button class="${BT}text-left" onclick="lbAns(${i})">${'ABCD'[i]}. ${o}</button>`).join('')}</div><div id="lb-fb" class="text-xs mt-2 leading-relaxed"></div></div>`}
+function lbAns(i){const q=lbQ[lbQi],bs=document.querySelectorAll('#lb-opt button');if(bs[0].disabled)return;bs.forEach((b,k)=>{b.disabled=true;if(k==q[2])b.classList.add('!bg-emerald-600');else if(k==i)b.classList.add('!bg-rose-600')});if(i==q[2])lbSc++;document.getElementById('lb-fb').innerHTML=`<b class="${i==q[2]?'text-emerald-300':'text-rose-300'}">${i==q[2]?'Benar.':'Belum tepat.'}</b> ${q[3]}<br><button class="${BT}mt-2" onclick="lbQi++;lbQR()">${lbQi==lbQ.length-1?'Lihat skor':'Lanjut'}</button>`}
+
+/* 5. Miskonsepsi */
+const lbMis=[['Sensor menggerakkan silinder.','Sensor hanya mengukur dan melapor. Gerak berasal dari energi fluida yang diatur katup.'],['Katup on/off mampu mengatur posisi secara halus.','Katup on/off hanya terbuka atau tertutup penuh. Pengaturan bertahap perlu katup proporsional atau servo.'],['Kompresor sama dengan pompa hidrolik.','Kompresor menekan udara yang termampatkan; pompa mengalirkan oli. Tekanan hidrolik muncul karena hambatan terhadap aliran.'],['Silinder dengan limit switch sudah closed loop.','Limit switch hanya mengenali titik tertentu, bukan posisi sepanjang langkah.'],['Sistem hanya mengoreksi sekali.','Sensor membaca terus dan kontroler menghitung error terus-menerus selama ada selisih.'],['Umpan balik hanyalah garis pada gambar.','Umpan balik adalah informasi nyata dari sensor yang memengaruhi keputusan kontroler.'],['Error selalu nol.','Karena gesekan, beban, atau penguatan kecil, selisih kecil dapat tersisa.'],['Penguatan makin besar makin baik.','Penguatan terlalu besar membuat overshoot dan osilasi.']];
+function labMis(){LB.innerHTML=`<p class="text-xs text-slate-300 mb-2">Ketuk pernyataan keliru untuk melihat pelurusannya.</p>`+lbMis.map(m=>`<details class="${CD} !mb-2"><summary class="text-xs font-bold text-rose-200 cursor-pointer">🚫 ${m[0]}</summary><p class="text-xs text-emerald-300 mt-2 leading-relaxed">✅ ${m[1]}</p></details>`).join('')}
+
+  /* ===== MARKER SINKRON DOCX (8 topik M1-01 s.d. M3-01 + HIRO) & KARTU TOPIK ===== */
+const MK_ALL=[
+  {code:'M1-01',m:[[1,1,1,1,1,1,0,0,0,0,0,0,0,0,0,0],[1,1,0,1,1,1,0,0,0,0,0,0,0,1,0,0],[1,0,1,0,1,1,0,1,1,1,1,1,1,1,1,0],[1,1,1,1,1,1,0,0,0,0,0,0,0,0,0,0],[0,1,1,1,1,1,0,0,0,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],[0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0],[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],[0,0,1,0,1,1,1,1,1,1,1,1,1,1,1,0],[0,1,1,0,0,1,1,1,1,1,1,1,0,1,1,0],[0,0,1,0,0,1,1,1,1,1,1,1,0,1,1,0],[0,0,1,0,0,1,1,1,1,1,1,1,0,1,1,0],[0,0,1,1,1,1,1,1,1,1,1,1,1,1,1,0],[0,0,1,1,1,1,1,1,1,1,1,1,1,1,0,0],[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]],thr:0.78},
+  {code:'M1-02',m:[[1,1,1,1,1,1,1,1,0,0,0,0,0,0,0,0],[1,1,1,1,1,1,1,1,0,1,1,1,1,1,1,0],[1,1,0,0,1,0,1,1,0,0,0,0,0,0,0,0],[1,0,0,0,1,0,1,1,0,1,1,1,1,1,0,0],[1,0,1,1,1,0,1,1,0,0,0,0,0,0,0,0],[1,1,1,1,1,1,1,1,0,1,1,1,1,1,0,0],[1,1,1,1,1,1,1,1,0,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],[0,1,1,1,1,1,1,1,1,1,0,0,0,0,0,0],[0,1,0,0,1,0,0,0,0,1,0,0,0,0,1,1],[0,1,0,0,1,1,1,1,1,1,1,1,1,1,1,1],[0,1,0,0,1,1,1,1,1,1,1,1,1,1,1,1],[0,1,0,0,1,0,0,0,0,1,0,0,0,0,1,1],[0,1,1,1,1,1,1,1,1,1,0,0,0,0,0,0],[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]],thr:0.78},
+  {code:'M1-03',m:[[0,0,0,0,0,1,1,0,0,1,1,1,1,1,1,1],[0,1,1,0,1,1,1,1,0,1,1,1,1,1,1,1],[0,1,1,0,0,1,1,0,0,1,1,1,1,0,1,1],[0,1,1,0,1,1,1,1,0,1,0,0,1,1,1,1],[0,1,1,0,1,1,1,1,0,1,0,1,1,0,0,1],[0,1,1,0,0,0,1,0,0,1,1,1,1,1,1,1],[0,1,1,0,0,0,1,0,0,1,1,1,1,1,1,1],[0,1,1,0,0,0,1,0,0,0,0,0,0,0,0,0],[0,1,1,0,0,0,1,0,0,0,0,0,0,0,0,0],[0,1,1,0,0,1,1,0,1,1,1,1,1,1,1,0],[0,1,1,0,0,0,1,0,1,1,1,1,1,1,1,1],[0,1,1,0,0,0,0,0,1,0,0,0,0,0,0,1],[0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],[0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],[0,0,0,0,0,0,0,0,1,1,1,1,1,1,1,1],[0,0,0,0,0,0,0,0,1,1,1,1,1,1,1,1]],thr:0.78},
+  {code:'M1-04',m:[[1,1,1,1,1,0,0,0,0,1,1,1,1,1,1,1],[1,1,1,1,0,0,0,0,0,1,1,1,1,0,1,1],[1,1,1,0,0,0,0,0,0,1,0,0,1,0,1,1],[1,1,0,0,0,0,0,0,0,1,0,0,1,0,1,1],[1,0,0,0,0,0,0,0,0,1,1,1,1,1,1,1],[0,0,0,1,1,0,0,0,0,0,0,0,0,0,0,0],[0,0,0,1,1,0,0,0,0,0,0,1,1,0,0,0],[0,0,0,1,0,1,0,1,0,0,1,1,1,1,0,0],[0,0,0,0,0,0,1,1,1,1,1,1,1,0,0,0],[0,0,1,0,0,0,1,0,1,1,0,0,1,0,0,0],[0,1,1,0,0,0,1,1,1,0,0,0,1,0,0,0],[0,1,1,0,0,0,0,0,0,0,0,0,1,0,0,0],[0,0,0,0,0,0,0,0,0,0,0,0,1,1,0,0],[0,0,0,0,0,1,1,1,0,0,0,1,1,1,1,0],[0,0,0,0,0,1,1,1,0,0,0,0,1,1,0,0],[0,0,0,0,0,0,1,1,0,0,0,0,0,0,0,0]],thr:0.78},
+  {code:'M2-01',m:[[1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],[1,1,1,1,0,1,1,0,1,1,1,1,1,0,1,1],[1,1,0,1,1,1,1,0,1,0,1,1,1,0,1,1],[1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],[0,0,1,1,0,0,0,0,1,1,1,1,1,1,1,0],[0,1,0,0,1,0,0,0,1,0,0,1,0,1,1,0],[0,1,1,1,1,1,1,0,1,0,1,1,0,0,1,0],[0,1,1,1,0,0,0,0,1,1,1,1,1,1,1,0],[0,0,0,0,0,0,0,0,1,1,1,1,1,1,1,0],[0,0,1,1,0,0,0,0,0,0,0,0,0,1,0,0],[0,0,1,0,0,0,0,0,0,0,0,0,0,1,0,0],[0,0,1,1,0,0,0,0,0,0,0,0,0,1,0,0],[0,0,0,1,1,1,1,1,1,1,1,1,1,1,0,0],[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]],thr:0.78},
+  {code:'M2-02',m:[[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],[0,1,0,0,0,0,0,1,1,0,0,0,0,0,0,0],[0,1,0,0,0,0,1,1,1,1,0,0,0,0,0,0],[0,1,0,0,0,0,1,1,1,1,0,0,0,0,0,0],[0,1,0,0,0,1,1,0,0,1,0,0,0,0,0,0],[0,1,0,0,0,1,0,0,0,1,1,0,0,0,0,0],[0,1,0,1,1,1,1,1,0,1,1,1,1,1,1,0],[0,1,0,0,1,1,0,0,0,0,1,1,0,0,0,0],[0,1,0,0,1,0,0,0,0,0,0,0,0,0,0,0],[0,1,0,0,1,0,0,0,0,1,1,1,1,1,1,1],[0,1,0,0,1,0,0,0,0,1,1,1,1,0,1,1],[0,1,0,1,1,0,0,0,0,1,0,0,1,1,1,1],[0,1,0,1,0,0,0,0,0,1,0,0,1,0,1,1],[0,1,1,0,0,0,0,0,0,1,1,1,1,1,1,1],[0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0],[0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0]],thr:0.78},
+  {code:'M2-03',m:[[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],[0,0,0,0,1,0,0,0,0,0,0,0,1,1,1,0],[0,0,0,0,1,1,0,0,0,0,0,1,1,1,0,0],[0,0,0,1,0,1,1,0,0,0,0,1,1,1,0,0],[0,0,1,1,0,1,1,0,0,0,1,1,1,1,0,0],[0,0,1,1,0,1,1,1,0,0,1,1,1,0,0,0],[0,1,1,1,1,1,1,1,0,0,1,1,1,1,1,0],[0,1,1,1,1,1,1,1,1,1,1,1,1,1,1,0],[0,0,0,0,0,0,0,0,0,0,0,1,1,1,0,0],[0,0,0,0,0,0,0,0,0,0,0,1,1,0,0,0],[1,1,1,1,1,1,1,1,1,0,0,1,1,0,0,0],[1,1,0,0,1,0,0,1,1,0,0,1,0,0,0,0],[1,1,0,1,1,0,0,1,1,0,0,1,0,0,0,0],[1,1,0,1,1,1,0,1,1,0,1,0,0,0,0,0],[1,1,1,1,1,1,1,1,1,0,0,0,0,0,0,0],[1,1,1,1,1,1,1,1,0,0,0,0,0,0,0,0]],thr:0.78},
+  {code:'M3-01',m:[[1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],[1,1,1,1,1,1,1,1,1,1,0,0,1,1,1,1],[1,1,1,1,0,1,1,1,1,1,1,1,1,1,1,1],[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],[0,0,0,1,1,1,1,0,0,0,0,0,0,0,0,0],[0,0,1,1,1,1,1,1,0,0,0,0,0,0,0,0],[0,1,1,0,0,0,0,1,1,0,0,0,1,1,0,0],[1,1,1,0,1,0,0,1,1,0,0,0,1,1,0,0],[1,1,0,0,1,1,0,0,1,1,0,0,0,0,0,0],[1,1,0,0,1,1,0,0,1,1,0,0,0,0,0,0],[0,1,1,0,0,0,0,1,1,0,1,1,1,1,1,1],[0,1,1,1,1,1,1,1,1,0,1,1,1,1,1,1],[0,0,0,1,1,1,1,0,0,0,1,1,1,0,0,1],[0,0,0,0,0,0,0,0,0,0,1,1,1,1,1,1],[1,1,1,1,1,1,1,1,1,0,1,1,1,1,1,1],[0,1,1,1,1,1,1,1,1,0,0,1,1,1,1,0]],thr:0.78},
+  {code:'HIRO',m:HIRO_MATRIX_16,thr:0.78}
+];
+MK_ALL.forEach(k=>{k.t=[k.m];for(let i=1;i<4;i++)k.t.push(rotateMatrix90(k.t[i-1]))});
+const TB='px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold bg-slate-800 border border-slate-600 text-slate-100 hover:bg-slate-700';
+const TOPICS=[
+  {
+    code:'M1-01',sub:'Subbab 1.2',
+    t:'Perbandingan Open Loop vs Closed Loop',
+    d:'Open loop memberi perintah tanpa memeriksa hasil. Closed loop mengukur posisi dengan sensor lalu mengoreksi otomatis. Ganti mode, tambahkan beban, dan bandingkan error di HUD.',
+    on:()=>{selectMateriTab(2);setFaultMode('none');setLoopMode(true)},
+    a:[['Closed loop','setLoopMode(true)'],['Open loop','setLoopMode(false)'],['Beban bertambah',"setFaultMode('load')"],['Reset',"setFaultMode('none');resetSimulation()"]]
+  },
+  {
+    code:'M1-02',sub:'Subbab 1.4',
+    t:'Aliran Energi Pneumatik & Unit FRL',
+    d:'Rangkaian kompresor → tangki → pengering & FRL (Filter, Regulator, Lubricator) → katup → silinder → udara dibuang ke atmosfer. Amati jalur udara bertekanan (cyan) dan buka detail tiap komponen.',
+    on:()=>{selectMateriTab(1);setMedium('pneumatic');setFaultMode('none');if(!state.showLabels)toggleLabels()},
+    a:[['Mode Pneumatik',"setMedium('pneumatic')"],['Kompresor',"openComponentDetail('power')"],['Unit FRL',"openComponentDetail('conditioning')"],['Label 3D','toggleLabels()'],['Reset','resetSimulation()']]
+  },
+  {
+    code:'M1-03',sub:'Subbab 1.5',
+    t:'Aliran Energi Hidrolik & Relief Valve',
+    d:'Rangkaian tangki oli → pompa → filter → relief valve (pembatas tekanan aman) → katup arah/proporsional → silinder → kembali ke tangki. Amati jalur oli bertekanan (amber) dan saluran balik ke tangki.',
+    on:()=>{selectMateriTab(1);setMedium('hydraulic');setFaultMode('none');if(!state.showLabels)toggleLabels()},
+    a:[['Mode Hidrolik',"setMedium('hydraulic')"],['Pompa & Relief',"openComponentDetail('power')"],['Tangki & Filter',"openComponentDetail('conditioning')"],['Label 3D','toggleLabels()'],['Reset','resetSimulation()']]
+  },
+  {
+    code:'M1-04',sub:'Pojok AR 1 (1.7–1.8)',
+    t:'5 Komponen Utama & Jalur Energi/Informasi',
+    d:'Ketuk komponen pada model 3D atau tombol di bawah untuk membaca fungsi, masukan, keluaran, serta akibat bila bermasalah. Bedakan jalur energi (garis tebal) dan jalur informasi (garis putus-putus).',
+    on:()=>{selectMateriTab(1);if(!state.showLabels)toggleLabels()},
+    a:[['Sumber',"openComponentDetail('power')"],['FRL / Tangki',"openComponentDetail('conditioning')"],['Katup',"openComponentDetail('valve')"],['Silinder',"openComponentDetail('cylinder')"],['Sensor',"openComponentDetail('sensor')"],['Kontroler',"openComponentDetail('controller')"]]
+  },
+  {
+    code:'M2-01',sub:'Subbab 2.2–2.3',
+    t:'Diagram Blok & Pelacakan Error Closed Loop',
+    d:'Jalur maju: SP → pembanding → kontroler → katup → aktuator → PV. Umpan balik negatif mengirim PV dari sensor ke pembanding agar error e = SP − PV dan u = Kp × e terus diperbarui.',
+    on:()=>{selectMateriTab(1);setLoopMode(true);if(!state.showLabels)toggleLabels()},
+    a:[['Rakit Diagram (Lab)','openLab(0)'],['Closed loop','setLoopMode(true)'],['Label 3D','toggleLabels()'],['Reset','resetSimulation()']]
+  },
+  {
+    code:'M2-02',sub:'Pojok AR 2 (2.4–2.5)',
+    t:'Simulasi Umpan Balik, Penguatan Kp & Respons',
+    d:'Amati animasi setpoint 100 mm. Sinyal kontrol u = Kp × e: Kp kecil respons lambat, Kp sedang cukup cepat dan stabil, Kp terlalu besar memicu overshoot dan osilasi.',
+    on:()=>{selectMateriTab(2);setFaultMode('none');setLoopMode(true)},
+    a:[['Kp kecil (0,3)','setKpUI(0.3)'],['Kp sedang (1,0)','setKpUI(1)'],['Kp besar (3,5)','setKpUI(3.5)'],['Reset','resetSimulation()']]
+  },
+  {
+    code:'M2-03',sub:'Subbab 2.6–2.8',
+    t:'Analisis Gangguan, Limit Switch & Sensor Putus',
+    d:'Suntikkan gangguan lalu telusuri jalur energi dan jalur informasi secara aman. Sensor putus berbahaya karena arus 4–20 mA turun ke 0 mA; tanpa pengaman kontroler terus mendorong silinder.',
+    on:()=>{selectMateriTab(2);setLoopMode(true)},
+    a:[['Beban',"setFaultMode('load')"],['Sensor putus',"setFaultMode('sensor')"],['Tekanan drop',"setFaultMode('pressure')"],['Normal',"setFaultMode('none')"],['Lab Gangguan','openLab(2)']]
+  },
+  {
+    code:'M3-01',sub:'Subbab 2.9 (1.6 & 3.6)',
+    t:'Komparasi Pneumatik 6 bar vs Hidrolik 100 bar (20 kN)',
+    d:'Untuk gaya 20 kN (F = P × A), pneumatik 6 bar butuh silinder Ø ≈ 206 mm sedangkan hidrolik 100 bar cukup Ø ≈ 51 mm dan lebih kaku. Bandingkan keduanya di model 3D maupun Lab Gaya.',
+    on:()=>{selectMateriTab(1)},
+    a:[['Pneumatik (6 bar)',"setMedium('pneumatic')"],['Hidrolik (100 bar)',"setMedium('hydraulic')"],['Hitung Gaya (Lab)','openLab(1)']]
+  }
+];
+let curTopic=-1,mkCand=-1,mkN=0,mkCur=-1;
+const $tp=id=>document.getElementById(id);
+function tpShow(badge,title,desc,acts){$tp('tp-badge').textContent=badge;$tp('tp-title').textContent=title;$tp('tp-desc').textContent=desc;$tp('tp-act').innerHTML=acts.map(a=>`<button class="${TB}" onclick="${a[1]}">${a[0]}</button>`).join('');$tp('topic-card').classList.remove('hidden')}
+function applyTopic(i){curTopic=i;const T=TOPICS[i];T.on();tpShow(T.code+' • '+T.sub,T.t,T.d,T.a)}
+function showTopicList(){tpShow('HIRO • Rig Lengkap','Menu 8 Topik Modul','Marker HIRO menampilkan rig lengkap dan akses cepat ke seluruh 8 marker topik modul (M1-01 s.d. M3-01), Kuis, serta Miskonsepsi.',TOPICS.map((t,i)=>[t.code+' · '+t.t,`applyTopic(${i})`]).concat([['📝 Kuis','openLab(3)'],['💡 Miskonsepsi','openLab(4)']]))}
+function closeTopic(){$tp('topic-card').classList.add('hidden')}
+function setKpUI(v){$tp('slider-kp').value=v;setKp(v)}
+function mkVote(id){if(id===mkCand)mkN++;else{mkCand=id;mkN=1}if(mkN>=3&&id!==mkCur){mkCur=id;if(id<TOPICS.length){applyTopic(id);showToast(TOPICS[id].code+' terdeteksi: '+TOPICS[id].t,'📍')}else{showTopicList();showToast('Marker HIRO terdeteksi: Rig lengkap & menu 8 topik.','🏁')}}}
+function simMarker(i){closeMarkerModal();if(state.appMode!=='ar')setAppMode('ar',true);if(!arSimulatedDetect)toggleSimulatedMarker();i<TOPICS.length?applyTopic(i):showTopicList()}
+function drawMk(cv,id){const m=MK_ALL[id].m,g=cv.getContext('2d'),s=cv.width,pad=Math.floor(s*0.043),box=s-pad*2,b=Math.floor(box*0.25),n=box-b*2,c=n/16;g.fillStyle='#fff';g.fillRect(0,0,s,s);g.fillStyle='#000';g.fillRect(pad,pad,box,box);g.fillStyle='#fff';g.fillRect(pad+b,pad+b,n,n);g.fillStyle='#000';for(let r=0;r<16;r++)for(let q=0;q<16;q++)if(m[r][q])g.fillRect(Math.floor(pad+b+q*c),Math.floor(pad+b+r*c),Math.ceil(c),Math.ceil(c))}
+function renderMarkerGrid(){const a=$tp('print-marker-area');a.className='bg-white p-3 rounded-2xl border-4 border-slate-300 mx-auto w-full';a.innerHTML='<div id="marker-grid" class="grid grid-cols-2 sm:grid-cols-3 gap-2.5">'+MK_ALL.map((m,i)=>{const isT=i<TOPICS.length;const label=isT?TOPICS[i].code+' · '+TOPICS[i].sub:'HIRO · Menu Rig Lengkap';const title=isT?TOPICS[i].t:'Semua Topik (M1-01 s.d. M3-01)';return `<div class="text-center text-slate-900 border border-dashed border-slate-300 rounded-xl p-2 bg-white flex flex-col items-center justify-between"><canvas id="mkc-${i}" width="220" height="220" class="block w-full max-w-[140px] mx-auto"></canvas><div class="mt-1"><div class="font-mono text-[10px] font-extrabold text-slate-900">${label}</div><div class="text-[10px] font-semibold text-slate-700 leading-tight mt-0.5">${title}</div></div><button onclick="simMarker(${i})" class="no-print mt-1.5 px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-[10px] font-extrabold">🎯 Simulasi</button></div>`}).join('')+'</div>';MK_ALL.forEach((m,i)=>drawMk($tp('mkc-'+i),i))}
+function renderHiroMarkerCanvas(){renderMarkerGrid()}
+function openMarkerModal(){renderMarkerGrid();const m=$tp('marker-modal');m.classList.remove('hidden');m.classList.add('flex')}
+function downloadHiroMarker(){const W=3,cw=360,ch=415,rows=Math.ceil(MK_ALL.length/W),cv=document.createElement('canvas');cv.width=W*cw;cv.height=rows*ch;const g=cv.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,cv.width,cv.height);g.textAlign='center';const wrap=(txt,cx,y,maxW,lh)=>{const ws=txt.split(' ');let ln='';let yy=y;for(const w of ws){const test=ln?ln+' '+w:w;if(g.measureText(test).width>maxW&&ln){g.fillText(ln,cx,yy);ln=w;yy+=lh}else ln=test}if(ln)g.fillText(ln,cx,yy)};MK_ALL.forEach((m,i)=>{const t=document.createElement('canvas');t.width=t.height=280;drawMk(t,i);const x=(i%W)*cw,y=Math.floor(i/W)*ch;g.save();g.setLineDash([6,5]);g.strokeStyle='#94a3b8';g.lineWidth=1.5;g.strokeRect(x+8,y+8,cw-16,ch-16);g.restore();g.drawImage(t,x+40,y+22,280,280);g.fillStyle='#0f172a';g.font='bold 15px monospace';const isT=i<TOPICS.length;g.fillText(isT?TOPICS[i].code+' · '+TOPICS[i].sub:'HIRO · MENU RIG LENGKAP',x+cw/2,y+324);g.fillStyle='#334155';g.font='12px sans-serif';wrap(isT?TOPICS[i].t:'Rig lengkap & menu 8 topik (M1-01 s.d. M3-01)',x+cw/2,y+346,cw-36,16);g.fillStyle='#64748b';g.font='10px monospace';g.fillText('Matriks 16x16 · Rasio 0,50 · Potong di garis putus',x+cw/2,y+392)});const a=document.createElement('a');a.download='Marker_AR_ClosedLoop_9_Sinkron.png';a.href=cv.toDataURL('image/png');a.click();showToast('Lembar 9 marker AR (3×3) diunduh. Cetak skala 100% di kertas matte, min. 5 × 5 cm.','🏁')}
+  </script>
+</body>
+</html>
