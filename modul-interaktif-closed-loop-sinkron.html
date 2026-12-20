@@ -556,6 +556,8 @@
           </div>
         </div>
 
+        <div id="detail-quick-control" class="hidden rounded-xl border border-cyan-500/40 bg-slate-900/90 p-2.5"></div>
+
         <div class="bg-rose-950/50 border border-rose-500/50 rounded-xl p-2.5">
           <div class="text-[10px] font-bold uppercase text-rose-400 mb-0.5">⚠️ Akibat Jika Rusak / Bermasalah</div>
           <p id="comp-fault" class="text-rose-100 leading-relaxed">-</p>
@@ -1950,7 +1952,7 @@
         pathEl.className = 'text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded border ' + (info ? 'bg-amber-500/20 text-amber-300 border-amber-500/40' : 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40');
       }
 
-      if (state.appMode === 'studio' && !state.isFrozen) {
+      if (state.appMode === 'studio' && !state.isFrozen && typeof getComponentWorldPos === 'function') {
         const pos = getComponentWorldPos(key);
         if (pos && typeof orbitState !== 'undefined') {
           orbitState.target.copy(pos).add(new THREE.Vector3(0, 0.1, 0));
@@ -1959,7 +1961,7 @@
         }
       }
 
-      highlightSelectedComponent();
+      if (typeof highlightSelectedComponent === 'function') highlightSelectedComponent();
       state.isDetailOpen = true;
       if (card) card.classList.remove('hidden');
 
@@ -1993,7 +1995,7 @@
         ctrl.style.display = html ? 'block' : 'none';
       }
 
-      refreshLabels();
+      if (typeof refreshLabels === 'function') refreshLabels();
     }
 
     function closeComponentDetail(restoreSheet = true) {
@@ -2641,7 +2643,7 @@ const TOPICS=[
 ];
 let curTopic=-1,mkCand=-1,mkN=0,mkCur=-1;
 const $tp=id=>document.getElementById(id);
-function tpShow(badge,title,desc,acts){$tp('tp-badge').textContent=badge;$tp('tp-title').textContent=title;$tp('tp-desc').textContent=desc;$tp('tp-act').innerHTML=acts.map(a=>`<button class="${TB}" onclick="${a[1]}">${a[0]}</button>`).join('');$tp('topic-card').classList.remove('hidden')}
+function tpShow(badge,title,desc,acts){$tp('tp-badge').textContent=badge;$tp('tp-title').textContent=title;$tp('tp-desc').textContent=desc;$tp('tp-act').innerHTML=acts.map(a=>`<button class="${TB}" onclick="${a[1]}">${a[0]}</button>`).join('');if(typeof state==='undefined'||state.appMode!=='ar'){$tp('topic-card').classList.remove('hidden')}else{$tp('topic-card').classList.add('hidden')}}
 function applyTopic(i){curTopic=i;const T=TOPICS[i];T.on();tpShow(T.code+' • '+T.sub,T.t,T.d,T.a)}
 function showTopicList(){tpShow('HIRO • Rig Lengkap','Menu 8 Topik Modul','Marker HIRO menampilkan rig lengkap dan akses cepat ke seluruh 8 marker topik modul (M1-01 s.d. M3-01), Kuis, serta Miskonsepsi.',TOPICS.map((t,i)=>[t.code+' · '+t.t,`applyTopic(${i})`]).concat([['📝 Kuis','openLab(3)'],['💡 Miskonsepsi','openLab(4)']]))}
 function closeTopic(){$tp('topic-card').classList.add('hidden')}
