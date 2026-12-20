@@ -2232,6 +2232,7 @@
       });
 
       if (state.selectedComp) openComponentDetail(state.selectedComp);
+      if (typeof window.applyFaultVisual === 'function') window.applyFaultVisual(state.faultMode);
       renderChartNow();
     }
 
