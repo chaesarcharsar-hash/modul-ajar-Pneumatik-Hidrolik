@@ -834,7 +834,7 @@
     };
 
     function syncStudioCamera() {
-      orbitState.spherical.phi = THREE.MathUtils.clamp(orbitState.spherical.phi, 0.18, Math.PI * 0.48);
+      orbitState.spherical.phi = THREE.MathUtils.clamp(orbitState.spherical.phi, 0.04, Math.PI - 0.04);
       orbitState.spherical.radius = THREE.MathUtils.clamp(orbitState.spherical.radius, 5.2, 22.0);
       const offset = new THREE.Vector3().setFromSpherical(orbitState.spherical);
       camera.position.copy(orbitState.target).add(offset);
@@ -1908,8 +1908,9 @@
     });
 
     domEl.addEventListener('pointerup', (e) => {
+      if (window.__arDidRotate) return;
       const dist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
-      const activeScene = sceneCache[state.topicIndex];
+      const activeScene = window.__sceneCache && window.__sceneCache[state.topicIndex];
       if (dist > 9 || (!machineRoot.visible && !(activeScene && activeScene.visible))) return;
 
       const rect = domEl.getBoundingClientRect();
@@ -1917,11 +1918,18 @@
       pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
 
       raycaster.setFromCamera(pointer, camera);
-      const hits = raycaster.intersectObjects(interactiveMeshes, false);
-      if (hits.length > 0) {
-        const compKey = hits[0].object.userData.compKey;
-        if (compKey) {
+      const root = activeScene && activeScene.visible ? activeScene : machineRoot;
+      const targets = [];
+      if (root) root.traverse(o => { if (o.isMesh && o.visible) targets.push(o); });
+      let hits = raycaster.intersectObjects(targets, false);
+      if (!hits.length) hits = raycaster.intersectObjects(interactiveMeshes, false);
+      for (const hit of hits) {
+        let obj = hit.object;
+        while (obj && !obj.userData.compKey) obj = obj.parent;
+        const compKey = obj && obj.userData.compKey;
+        if (compKey && COMPONENT_DATA[compKey]) {
           openComponentDetail(compKey);
+          return;
         }
       }
     });
@@ -1962,7 +1970,7 @@
         }
       }
 
-      if (typeof highlightSelectedComponent === 'function') highlightSelectedComponent();
+      if (typeof window.highlightSelectedComponent === 'function') window.highlightSelectedComponent();
       state.isDetailOpen = true;
       if (card) card.classList.remove('hidden');
 
@@ -2002,6 +2010,7 @@
     function closeComponentDetail(restoreSheet = true) {
       state.isDetailOpen = false;
       state.selectedComp = null;
+      if (typeof window.clearComponentHighlight === 'function') window.clearComponentHighlight();
       const card = document.getElementById('component-detail-card');
       if (card) card.classList.add('hidden');
       const ctrl = document.getElementById('detail-quick-control');
@@ -2665,14 +2674,14 @@ function downloadHiroMarker(){const W=3,cw=360,ch=415,rows=Math.ceil(MK_ALL.leng
   const baseAnimateParticles = animateParticles;
 
   const MAT = {
-    dark: new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.62, roughness: 0.38 }),
-    steel: new THREE.MeshStandardMaterial({ color: 0x9aa8b8, metalness: 0.86, roughness: 0.22 }),
-    blue: new THREE.MeshStandardMaterial({ color: 0x0ea5e9, metalness: 0.52, roughness: 0.28 }),
-    cyan: new THREE.MeshStandardMaterial({ color: 0x22d3ee, metalness: 0.45, roughness: 0.3 }),
-    amber: new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.48, roughness: 0.32 }),
-    red: new THREE.MeshStandardMaterial({ color: 0xef4444, metalness: 0.4, roughness: 0.35 }),
-    green: new THREE.MeshStandardMaterial({ color: 0x10b981, metalness: 0.4, roughness: 0.35 }),
-    glass: new THREE.MeshPhysicalMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.32, roughness: 0.08, metalness: 0.05, depthWrite: false }),
+    dark: new THREE.MeshStandardMaterial({ color: 0x172033, metalness: 0.74, roughness: 0.29 }),
+    steel: new THREE.MeshStandardMaterial({ color: 0xaebccb, metalness: 0.94, roughness: 0.14 }),
+    blue: new THREE.MeshStandardMaterial({ color: 0x0284c7, metalness: 0.66, roughness: 0.2 }),
+    cyan: new THREE.MeshStandardMaterial({ color: 0x06b6d4, metalness: 0.58, roughness: 0.21 }),
+    amber: new THREE.MeshStandardMaterial({ color: 0xd97706, metalness: 0.62, roughness: 0.24 }),
+    red: new THREE.MeshStandardMaterial({ color: 0xdc2626, metalness: 0.56, roughness: 0.26 }),
+    green: new THREE.MeshStandardMaterial({ color: 0x059669, metalness: 0.56, roughness: 0.26 }),
+    glass: new THREE.MeshPhysicalMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.26, roughness: 0.05, metalness: 0.08, clearcoat: 1, clearcoatRoughness: 0.08, depthWrite: false }),
     fluid: new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.42 }),
     oil: new THREE.MeshBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.55 }),
     glow: new THREE.MeshBasicMaterial({ color: 0x67e8f9 })
@@ -2680,10 +2689,15 @@ function downloadHiroMarker(){const W=3,cw=360,ch=415,rows=Math.ceil(MK_ALL.leng
 
   const sceneCache = {};
   const topicCards = [];
+  const highlightHelpers = [];
+  window.__sceneCache = sceneCache;
   state.topicIndex = -1;
   state.viewMode = 'iso';
   state.autoLockOnScan = true;
   state.topicApplied = false;
+  state.spinYaw = 0;
+  state.spinPitch = 0;
+  state.autoSpin = false;
 
   const SCENE_META = [
     { code: 'M1-01', title: 'Open Loop vs Closed Loop', desc: 'Dua jalur berdampingan: kiri tanpa sensor, kanan dengan umpan balik posisi. Amati koreksi saat beban berubah.', parts: [['power', 'Sumber tenaga'], ['valve', 'Katup'], ['cylinder', 'Silinder'], ['sensor', 'Sensor posisi'], ['controller', 'Kontroler']] },
@@ -2715,7 +2729,7 @@ function downloadHiroMarker(){const W=3,cw=360,ch=415,rows=Math.ceil(MK_ALL.leng
   }
 
   function addCyl(parent, pos, r1, r2, h, mat, key, rot) {
-    const m = addMesh(parent, new THREE.CylinderGeometry(r1, r2, h, 28), mat, pos, key);
+    const m = addMesh(parent, new THREE.CylinderGeometry(r1, r2, h, 40), mat, pos, key);
     if (rot) m.rotation.set(rot[0] || 0, rot[1] || 0, rot[2] || 0);
     return m;
   }
@@ -2791,6 +2805,9 @@ function downloadHiroMarker(){const W=3,cw=360,ch=415,rows=Math.ceil(MK_ALL.leng
   function buildOpenClosed() {
     const g = new THREE.Group();
     addBox(g, [0, -0.08, 0], [12.5, 0.18, 4.4], MAT.dark);
+    addCyl(g, [0, 0.92, -1.6], 0.38, 0.38, 1.25, MAT.blue, 'power', [0, 0, Math.PI / 2]);
+    addCyl(g, [0, 1.55, -1.6], 0.22, 0.22, 0.5, MAT.steel, 'power');
+    addLabel(g, 'Sumber tenaga 6 bar', [0, 2.25, -1.6], '#7dd3fc', 2.8);
     const store = { openPiston: null, closedPiston: null, load: null };
 
     [-3.3, 3.3].forEach((x, idx) => {
@@ -2863,6 +2880,9 @@ function downloadHiroMarker(){const W=3,cw=360,ch=415,rows=Math.ceil(MK_ALL.leng
     addCyl(g, [-1.55, 0.75, 0], 0.2, 0.2, 0.35, MAT.blue, 'valve', [0, 0, Math.PI / 2]);
     addCyl(g, [-0.25, 0.75, 0], 0.2, 0.2, 0.35, MAT.blue, 'valve', [0, 0, Math.PI / 2]);
     addLabel(g, 'Katup proporsional 4/3', [-0.9, 1.7, 0], '#e2e8f0', 2.9);
+    addBox(g, [-3.35, 2.85, 0], [0.95, 0.5, 0.4], MAT.dark, 'controller');
+    addBox(g, [3.1, 2.55, 0], [0.2, 0.7, 0.2], MAT.amber, 'sensor');
+    addDashed(g, [[3.1, 2.55, 0], [3.1, 3.35, 0], [-3.35, 3.35, 0], [-3.35, 3.12, 0]], 0xfacc15);
 
     addCyl(g, [2.2, 1.55, 0], 0.46, 0.46, 1.9, MAT.glass, 'cylinder');
     const piston = new THREE.Group();
@@ -2920,6 +2940,9 @@ function downloadHiroMarker(){const W=3,cw=360,ch=415,rows=Math.ceil(MK_ALL.leng
     addLabel(g, 'Relief valve · batas aman', [-1.85, 2.2, 0], '#fca5a5', 3.1);
 
     addBox(g, [-0.55, 0.75, 0], [1.05, 0.62, 0.55], new THREE.MeshPhysicalMaterial({ color: 0xd6d3ce, transparent: true, opacity: 0.44, roughness: 0.16 }), 'valve');
+    addBox(g, [0.95, 2.85, 0], [0.9, 0.48, 0.38], MAT.dark, 'controller');
+    addBox(g, [3.1, 2.6, 0], [0.2, 0.7, 0.2], MAT.amber, 'sensor');
+    addDashed(g, [[3.1, 2.6, 0], [3.1, 3.35, 0], [0.95, 3.35, 0], [0.95, 3.12, 0]], 0xfacc15);
     addCyl(g, [2.2, 1.55, 0], 0.46, 0.46, 1.9, MAT.glass, 'cylinder');
     const piston = new THREE.Group();
     piston.position.set(2.2, 2.3, 0);
@@ -2990,10 +3013,11 @@ function downloadHiroMarker(){const W=3,cw=360,ch=415,rows=Math.ceil(MK_ALL.leng
 
   function buildBlockDiagram() {
     const g = new THREE.Group();
-    addBox(g, [0, -0.08, 0], [12, 0.18, 4.2], MAT.dark);
+    addBox(g, [0, -0.08, 0], [15, 0.18, 4.2], MAT.dark);
     const nodes = [
-      { t: 'SP', x: -4.8, y: 2.2, c: 0x22d3ee, k: 'controller' },
-      { t: 'Pembanding Σ', x: -3.2, y: 2.2, c: 0xfacc15, k: 'controller' },
+      { t: 'Sumber', x: -6.0, y: 2.2, c: 0x0ea5e9, k: 'power' },
+      { t: 'SP', x: -4.4, y: 2.2, c: 0x22d3ee, k: 'controller' },
+      { t: 'Pembanding Σ', x: -3.0, y: 2.2, c: 0xfacc15, k: 'controller' },
       { t: 'Kontroler', x: -1.5, y: 2.2, c: 0x10b981, k: 'controller' },
       { t: 'Katup', x: 0.3, y: 2.2, c: 0x0ea5e9, k: 'valve' },
       { t: 'Aktuator', x: 2.1, y: 2.2, c: 0x8b5cf6, k: 'cylinder' },
@@ -3001,23 +3025,23 @@ function downloadHiroMarker(){const W=3,cw=360,ch=415,rows=Math.ceil(MK_ALL.leng
       { t: 'Sensor', x: 4.5, y: 0.35, c: 0xf59e0b, k: 'sensor' }
     ];
     nodes.forEach(n => {
-      addBox(g, [n.x, n.y, 0], [1.45, 0.8, 0.5], new THREE.MeshStandardMaterial({ color: n.c, metalness: 0.42, roughness: 0.32 }), n.k);
-      addLabel(g, n.t, [n.x, n.y + 0.78, 0], '#ffffff', 1.6);
+      addBox(g, [n.x, n.y, 0], [1.3, 0.8, 0.5], new THREE.MeshStandardMaterial({ color: n.c, metalness: 0.58, roughness: 0.2 }), n.k);
+      addLabel(g, n.t, [n.x, n.y + 0.78, 0], '#ffffff', 1.5);
     });
-    [[-4.1, -3.9], [-2.45, -2.25], [-0.75, -0.45], [1.05, 1.35], [2.85, 3.75]].forEach(pair => addArrow(g, [pair[0], 2.2, 0], [pair[1], 2.2, 0], 0x67e8f9, 0.22));
+    [[-5.0, -5.15], [-3.55, -3.75], [-2.2, -2.35], [-0.75, -0.45], [1.05, 1.35], [2.85, 3.75]].forEach(pair => addArrow(g, [pair[0], 2.2, 0], [pair[1], 2.2, 0], 0x67e8f9, 0.22));
     addArrow(g, [4.5, 1.75, 0], [4.5, 0.8, 0], 0xfacc15, 0.22);
-    addArrow(g, [3.75, 0.35, 0], [-3.2, 0.35, 0], 0xfacc15, 0.22);
-    addArrow(g, [-3.2, 0.35, 0], [-3.2, 1.75, 0], 0xfacc15, 0.22);
+    addArrow(g, [3.75, 0.35, 0], [-3.0, 0.35, 0], 0xfacc15, 0.22);
+    addArrow(g, [-3.0, 0.35, 0], [-3.0, 1.75, 0], 0xfacc15, 0.22);
     addLabel(g, 'umpan balik negatif', [0.3, 0.05, 0], '#fde68a', 3.0);
 
-    const errorLabel = addLabel(g, 'e = 100 mm', [-3.2, 3.4, 0], '#fde68a', 2.2);
+    const errorLabel = addLabel(g, 'e = 100 mm', [-3.0, 3.4, 0], '#fde68a', 2.2);
     const controlLabel = addLabel(g, 'u = 5,0 V', [0.3, 3.4, 0], '#67e8f9', 2.2);
     const forward = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(-4.8, 2.2, 0.35), new THREE.Vector3(-1.5, 2.2, 0.35),
+      new THREE.Vector3(-6.0, 2.2, 0.35), new THREE.Vector3(-4.4, 2.2, 0.35), new THREE.Vector3(-1.5, 2.2, 0.35),
       new THREE.Vector3(0.3, 2.2, 0.35), new THREE.Vector3(2.1, 2.2, 0.35), new THREE.Vector3(4.5, 2.2, 0.35)
     ]);
     const back = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(4.5, 0.35, 0.35), new THREE.Vector3(0, 0.35, 0.35), new THREE.Vector3(-3.2, 0.35, 0.35), new THREE.Vector3(-3.2, 2.2, 0.35)
+      new THREE.Vector3(4.5, 0.35, 0.35), new THREE.Vector3(0, 0.35, 0.35), new THREE.Vector3(-3.0, 0.35, 0.35), new THREE.Vector3(-3.0, 2.2, 0.35)
     ]);
     const tokens = addParticleSet(g, [forward, back], 0xf8fafc, 4, 0.11);
 
@@ -3043,7 +3067,7 @@ function downloadHiroMarker(){const W=3,cw=360,ch=415,rows=Math.ceil(MK_ALL.leng
     ].forEach(s => {
       addBox(g, [s.x, 0.12, 0], [3.2, 0.22, 2.8], new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.45, roughness: 0.5 }));
       [-1.25, 1.25].forEach(px => addBox(g, [s.x + px, 1.8, 0], [0.14, 3.0, 0.18], MAT.steel));
-      addBox(g, [s.x, 3.2, 0], [2.7, 0.18, 0.35], MAT.dark);
+      addBox(g, [s.x, 3.2, 0], [2.7, 0.18, 0.35], MAT.dark, 'controller');
       addCyl(g, [s.x, 2.35, 0], 0.34, 0.34, 1.5, MAT.glass, 'cylinder');
       const piston = new THREE.Group();
       piston.position.set(s.x, 2.8, 0);
@@ -3051,7 +3075,9 @@ function downloadHiroMarker(){const W=3,cw=360,ch=415,rows=Math.ceil(MK_ALL.leng
       addCyl(piston, [0, 0, 0], 0.29, 0.29, 0.14, new THREE.MeshStandardMaterial({ color: s.color, metalness: 0.5, roughness: 0.3 }), 'cylinder');
       addCyl(piston, [0, -0.65, 0], 0.08, 0.08, 1.2, MAT.steel, 'cylinder');
       addBox(piston, [0, -1.25, 0], [0.55, 0.15, 0.45], MAT.cyan, 'cylinder');
-      addBox(g, [s.x, 0.42, 0], [0.75, 0.5, 0.6], new THREE.MeshStandardMaterial({ color: 0x3b82f6, metalness: 0.3, roughness: 0.45 }));
+      addBox(g, [s.x, 0.42, 0], [0.75, 0.5, 0.6], new THREE.MeshStandardMaterial({ color: 0x3b82f6, metalness: 0.3, roughness: 0.45 }), 'power');
+      addCyl(g, [s.x - 0.85, 1.15, 0], 0.17, 0.17, 0.42, MAT.blue, 'valve', [0, 0, Math.PI / 2]);
+      addBox(g, [s.x + 0.82, 1.6, 0], [0.18, 0.72, 0.18], MAT.amber, 'sensor');
       addLabel(g, s.kp, [s.x, 4.0, 0], '#' + s.color.toString(16).padStart(6, '0'), 2.0);
       const info = addLabel(g, 'e = 100 mm', [s.x, 1.25, 0], '#fde68a', 2.0);
       stations.push({ piston, info, speed: s.speed, oscillate: s.oscillate });
@@ -3082,6 +3108,8 @@ function downloadHiroMarker(){const W=3,cw=360,ch=415,rows=Math.ceil(MK_ALL.leng
     ].forEach(s => {
       addBox(g, [s.x, 0.12, 0], [3.2, 0.22, 2.8], new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.45, roughness: 0.5 }));
       addBox(g, [s.x - 0.8, 0.85, 0], [0.95, 0.7, 0.7], MAT.blue, s.key);
+      addBox(g, [s.x + 0.3, 0.85, -0.8], [0.52, 0.58, 0.5], MAT.cyan, 'valve');
+      addBox(g, [s.x - 1.15, 1.75, -0.8], [0.7, 0.45, 0.3], MAT.dark, 'controller');
       addCyl(g, [s.x + 0.75, 1.5, 0], 0.3, 0.3, 1.2, MAT.glass, 'cylinder');
       addTube(g, [[s.x - 0.3, 0.85, 0], [s.x + 0.45, 0.85, 0], [s.x + 0.75, 1.0, 0]], 0.07, MAT.cyan);
       const beacon = addMesh(g, new THREE.SphereGeometry(0.16, 16, 16), new THREE.MeshBasicMaterial({ color: s.color }), [s.x, 2.45, 0]);
@@ -3119,6 +3147,8 @@ function downloadHiroMarker(){const W=3,cw=360,ch=415,rows=Math.ceil(MK_ALL.leng
     const pistons = [];
     configs.forEach(c => {
       addBox(g, [c.x, 0.12, 0], [4.6, 0.24, 3.0], MAT.dark);
+      addBox(g, [c.x - 1.55, 0.48, 0], [0.85, 0.6, 0.7], c.x < 0 ? MAT.blue : MAT.amber, c.x < 0 ? 'power' : 'conditioning');
+      addCyl(g, [c.x + 1.45, 0.85, 0], 0.2, 0.2, 0.45, MAT.cyan, 'valve', [0, 0, Math.PI / 2]);
       addCyl(g, [c.x, 1.6, 0], c.r, c.r, 2.3, MAT.glass, 'cylinder');
       addCyl(g, [c.x, 2.72, 0], c.r + 0.08, c.r + 0.08, 0.16, MAT.steel, 'cylinder');
       addCyl(g, [c.x, 0.48, 0], c.r + 0.08, c.r + 0.08, 0.16, MAT.steel, 'cylinder');
@@ -3176,9 +3206,26 @@ function downloadHiroMarker(){const W=3,cw=360,ch=415,rows=Math.ceil(MK_ALL.leng
 
   const builders = [buildOpenClosed, buildPneumatic, buildHydraulic, buildExploded, buildBlockDiagram, buildKpComparison, buildFaultStations, buildForceComparison, buildHiroHub];
 
+  function enhanceMaterials(g) {
+    g.traverse(o => {
+      if (!o.isMesh || !o.material) return;
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      mats.forEach(m => {
+        if (m.isMeshPhysicalMaterial) {
+          m.clearcoat = Math.max(m.clearcoat || 0, 0.45);
+          m.clearcoatRoughness = 0.16;
+          m.envMapIntensity = 1.35;
+        } else if (m.isMeshStandardMaterial) {
+          m.envMapIntensity = 1.25;
+        }
+      });
+    });
+  }
+
   function getScene(i) {
     if (!sceneCache[i]) {
       const g = builders[i]();
+      enhanceMaterials(g);
       g.visible = false;
       g.traverse(o => { if (o.isMesh) { o.frustumCulled = false; } });
       scene.add(g);
@@ -3191,9 +3238,45 @@ function downloadHiroMarker(){const W=3,cw=360,ch=415,rows=Math.ceil(MK_ALL.leng
     if (!group) return;
     if (state.appMode === 'ar') {
       const rotations = { iso: [0.28, 0, 0], top: [-Math.PI / 2 + 0.02, 0, 0], side: [0, Math.PI / 2, 0], front: [0, 0, 0] };
-      group.rotation.set.apply(group.rotation, rotations[state.viewMode] || rotations.iso);
+      const r = rotations[state.viewMode] || rotations.iso;
+      group.rotation.set(r[0] + (state.spinPitch || 0), r[1] + (state.spinYaw || 0), r[2]);
     }
   }
+
+  function clearComponentHighlight() {
+    while (highlightHelpers.length) {
+      const helper = highlightHelpers.pop();
+      try { scene.remove(helper); } catch (e) {}
+      if (helper.geometry) helper.geometry.dispose();
+      if (helper.material) helper.material.dispose();
+    }
+  }
+
+  function highlightSelectedComponent() {
+    clearComponentHighlight();
+    const key = state.selectedComp;
+    if (!key) return;
+    const roots = [machineRoot];
+    const active = sceneCache[state.topicIndex];
+    if (active) roots.push(active);
+    roots.forEach(root => {
+      if (!root) return;
+      root.traverse(o => {
+        if (!o.isMesh || !o.visible || o.userData.compKey !== key) return;
+        try {
+          const helper = new THREE.BoxHelper(o, 0x22d3ee);
+          helper.material.transparent = true;
+          helper.material.opacity = 0.85;
+          scene.add(helper);
+          highlightHelpers.push(helper);
+        } catch (e) {}
+      });
+    });
+  }
+
+  window.clearComponentHighlight = clearComponentHighlight;
+  window.highlightSelectedComponent = highlightSelectedComponent;
+  window.__highlightHelpers = highlightHelpers;
 
   function syncSceneVisibility() {
     const active = sceneCache[state.topicIndex];
@@ -3243,11 +3326,12 @@ function downloadHiroMarker(){const W=3,cw=360,ch=415,rows=Math.ceil(MK_ALL.leng
     }
     panel.innerHTML = '<div class="flex items-start justify-between gap-3 mb-2"><div><div class="text-[10px] font-bold uppercase tracking-widest text-cyan-300">' + meta.code + '</div><div class="text-sm font-extrabold text-white">Komponen & Fungsi</div></div><button onclick="togglePartsPanel()" class="px-2 py-1 rounded-lg bg-slate-800 text-slate-200 text-xs font-bold">Tutup</button></div>' +
       '<div class="grid grid-cols-2 gap-1.5">' + items.map(it => '<button onclick="' + it[2] + '" class="text-left px-2.5 py-2 rounded-xl bg-slate-800/90 border border-slate-700 text-[11px] font-bold text-slate-100 hover:bg-slate-700">' + it[1] + ' →</button>').join('') + '</div>' +
-      '<p class="text-[10px] text-slate-400 mt-2">Ketuk komponen pada model 3D atau daftar di atas untuk membaca fungsi, masukan, keluaran, dan akibat kerusakannya.</p>';
+      '<p class="text-[10px] text-slate-400 mt-2">Geser model untuk memutar 360°. Ketuk komponen yang ingin dipelajari untuk melihat fungsi, masukan, keluaran, dan akibat kerusakannya.</p>';
   }
 
   function activateScene(i) {
     state.topicIndex = i;
+    clearComponentHighlight();
     const g = getScene(i);
     syncSceneVisibility();
     updateCaption();
@@ -3257,6 +3341,8 @@ function downloadHiroMarker(){const W=3,cw=360,ch=415,rows=Math.ceil(MK_ALL.leng
 
   function setCameraView(view) {
     state.viewMode = view;
+    state.spinYaw = 0;
+    state.spinPitch = 0;
     const presets = {
       iso: { radius: 12.2, phi: Math.PI * 0.43, theta: 0.24 },
       top: { radius: 11.0, phi: 0.16, theta: 0 },
@@ -3299,6 +3385,17 @@ function downloadHiroMarker(){const W=3,cw=360,ch=415,rows=Math.ceil(MK_ALL.leng
         : 'px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-extrabold whitespace-nowrap bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600/70 flex items-center gap-1';
     }
     showToast(state.autoLockOnScan ? 'Auto-kunci aktif: model berhenti mengikuti marker setelah dipindai.' : 'Auto-kunci dimatikan: model tetap mengikuti marker.', state.autoLockOnScan ? '🔒' : '🔓');
+  }
+
+  function toggleSpin() {
+    state.autoSpin = !state.autoSpin;
+    const btn = document.getElementById('btn-spin');
+    if (btn) {
+      btn.className = state.autoSpin
+        ? 'px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-extrabold whitespace-nowrap bg-cyan-500 text-slate-950 shadow flex items-center gap-1'
+        : 'px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-extrabold whitespace-nowrap bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600/70 flex items-center gap-1';
+    }
+    showToast(state.autoSpin ? 'Putar otomatis aktif. Geser model untuk memilih sisi.' : 'Putar otomatis dimatikan.', 'i');
   }
 
   function syncPlayButton() {
@@ -3375,9 +3472,54 @@ function downloadHiroMarker(){const W=3,cw=360,ch=415,rows=Math.ceil(MK_ALL.leng
 
   window.animateParticles = function (dt) {
     baseAnimateParticles(dt);
+    if (state.autoSpin) {
+      if (state.appMode === 'studio' && orbitState.enabled && !orbitState.isDragging) {
+        orbitState.spherical.theta -= dt * 0.55;
+        syncStudioCamera();
+      } else if (state.appMode === 'ar') {
+        state.spinYaw += dt * 0.55;
+        const active = sceneCache[state.topicIndex];
+        if (active) applyViewRotation(active);
+      }
+    }
     animateScene(dt);
+    if (highlightHelpers.length) {
+      try {
+        scene.updateMatrixWorld(true);
+        highlightHelpers.forEach(h => h.update());
+      } catch (e) {}
+    }
     syncPlayButton();
   };
+
+  function bindARRotation() {
+    let drag = null;
+    domEl.addEventListener('pointerdown', e => {
+      if (state.appMode !== 'ar') return;
+      drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
+      try { domEl.setPointerCapture(e.pointerId); } catch (e2) {}
+    });
+    window.addEventListener('pointermove', e => {
+      if (!drag || state.appMode !== 'ar' || e.pointerId !== drag.id) return;
+      const dx = e.clientX - drag.x;
+      const dy = e.clientY - drag.y;
+      if (Math.abs(dx) + Math.abs(dy) > 3) window.__arDidRotate = true;
+      drag.x = e.clientX;
+      drag.y = e.clientY;
+      state.spinYaw -= dx * 0.008;
+      state.spinPitch = THREE.MathUtils.clamp(state.spinPitch - dy * 0.006, -Math.PI * 0.48, Math.PI * 0.48);
+      const active = sceneCache[state.topicIndex];
+      if (active) applyViewRotation(active);
+    });
+    window.addEventListener('pointerup', e => {
+      if (drag && e.pointerId === drag.id) drag = null;
+      window.__arDidRotate = false;
+    });
+    window.addEventListener('pointercancel', () => {
+      drag = null;
+      window.__arDidRotate = false;
+    });
+  }
 
   function addControls() {
     const anchor = document.getElementById('btn-labels');
@@ -3398,6 +3540,7 @@ function downloadHiroMarker(){const W=3,cw=360,ch=415,rows=Math.ceil(MK_ALL.leng
     make('btn-view-side', '<span>↔️</span><span>Samping</span>', function () { setCameraView('side'); });
     make('btn-parts', '<span>🔍</span><span>Fungsi</span>', function () { togglePartsPanel(); });
     make('btn-autolock', '<span>🔒</span><span>Auto-Kunci ON</span>', function () { toggleAutoLock(); }).className = 'px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-extrabold whitespace-nowrap bg-amber-500 text-slate-950 shadow flex items-center gap-1';
+    make('btn-spin', '<span>Putar 360</span>', function () { toggleSpin(); }).className = 'px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-extrabold whitespace-nowrap bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600/70 flex items-center gap-1';
 
     const cap = document.createElement('div');
     cap.id = 'scene-caption';
@@ -3436,6 +3579,7 @@ function downloadHiroMarker(){const W=3,cw=360,ch=415,rows=Math.ceil(MK_ALL.leng
   window.setCameraView = setCameraView;
   window.togglePartsPanel = togglePartsPanel;
   window.toggleAutoLock = toggleAutoLock;
+  window.toggleSpin = toggleSpin;
 
   function initFeatures() {
     if (window.__featuresInitDone) return;
@@ -3443,12 +3587,46 @@ function downloadHiroMarker(){const W=3,cw=360,ch=415,rows=Math.ceil(MK_ALL.leng
     try {
       renderer.shadowMap.enabled = true;
       renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.12;
       dirLight.castShadow = true;
       dirLight.shadow.mapSize.set(1024, 1024);
+      dirLight.shadow.bias = -0.0005;
       floorPlane.receiveShadow = true;
+      floorPlane.material.color.setHex(0x0b1424);
+      floorPlane.material.roughness = 0.42;
+      floorPlane.material.metalness = 0.45;
+      domEl.style.touchAction = 'none';
+      const envCanvas = document.createElement('canvas');
+      envCanvas.width = 512;
+      envCanvas.height = 256;
+      const ctx = envCanvas.getContext('2d');
+      const grad = ctx.createLinearGradient(0, 0, 0, 256);
+      grad.addColorStop(0, '#dbeafe');
+      grad.addColorStop(0.42, '#94a3b8');
+      grad.addColorStop(0.52, '#0f172a');
+      grad.addColorStop(1, '#020617');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 512, 256);
+      ctx.fillStyle = 'rgba(255,255,255,0.72)';
+      ctx.fillRect(42, 28, 150, 18);
+      ctx.fillRect(330, 52, 120, 14);
+      const envTex = new THREE.CanvasTexture(envCanvas);
+      envTex.mapping = THREE.EquirectangularReflectionMapping;
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      scene.environment = pmrem.fromEquirectangular(envTex).texture;
+      envTex.dispose();
+      pmrem.dispose();
+      const fillLight = new THREE.DirectionalLight(0xfef3c7, 0.5);
+      fillLight.position.set(-5, 8, 6);
+      scene.add(fillLight);
+      const bounceLight = new THREE.PointLight(0x22d3ee, 0.45, 28);
+      bounceLight.position.set(0, -1.5, 3);
+      scene.add(bounceLight);
     } catch(e) {}
     try { addControls(); } catch(e) { console.warn('addControls', e); }
     try { bindTopicCards(); } catch(e) { console.warn('bindTopicCards', e); }
+    try { bindARRotation(); } catch(e) { console.warn('bindARRotation', e); }
     try { window.applyTopic(0); } catch(e) { console.warn('applyTopic', e); machineRoot.visible = true; }
     try { setCameraView('iso'); } catch(e) {}
     try { syncPlayButton(); } catch(e) {}
