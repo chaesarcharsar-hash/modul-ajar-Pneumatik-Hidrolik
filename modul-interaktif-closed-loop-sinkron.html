@@ -663,6 +663,8 @@
       explodedMode: false,
       explodedKeys: [],
       explodedIndex: 0,
+      flowStep: 0,
+      flowPlaying: false,
       historyActual: new Array(90).fill(0),
       historySetpoint: new Array(90).fill(100)
     };
@@ -2549,6 +2551,8 @@
       camera.aspect = window.innerWidth / window.innerHeight;
       camera.updateProjectionMatrix();
       renderer.setSize(window.innerWidth, window.innerHeight);
+      Object.keys(sceneFitCache).forEach(k => delete sceneFitCache[k]);
+      if (state.appMode === 'ar') applyZoom();
       if (state.appMode === 'studio') syncStudioCamera();
     });
 
@@ -2723,9 +2727,12 @@ function downloadHiroMarker(){const W=3,cw=360,ch=415,rows=Math.ceil(MK_ALL.leng
   };
 
   const sceneCache = {};
+  const sceneFitCache = {};
   const topicCards = [];
   const highlightHelpers = [];
   window.__sceneCache = sceneCache;
+  window.__sceneFitCache = sceneFitCache;
+  window.__threeContext = { scene, camera, renderer, domEl, floorPlane, orbitState };
   state.topicIndex = -1;
   state.viewMode = 'iso';
   state.autoLockOnScan = true;
@@ -2817,6 +2824,16 @@ function downloadHiroMarker(){const W=3,cw=360,ch=415,rows=Math.ceil(MK_ALL.leng
   }
 
   const EXPLODE_ORDER = ['power', 'conditioning', 'valve', 'cylinder', 'sensor', 'controller'];
+  const FLOW_STAGES = [
+    { node: 1, title: 'Setpoint masuk', desc: 'Operator menetapkan target 100 mm. Nilai ini menjadi acuan pembanding.', color: 0x22d3ee },
+    { node: 2, title: 'Pembanding Σ', desc: 'Kontroler menghitung error = setpoint − posisi aktual dari sensor.', color: 0xfacc15 },
+    { node: 3, title: 'Kontroler PID', desc: 'Error diubah menjadi sinyal koreksi u = Kp × e untuk menggerakkan katup.', color: 0x34d399 },
+    { node: 4, title: 'Katup proporsional', desc: 'Bukaan katup diatur bertahap sehingga aliran udara/oli sesuai kebutuhan.', color: 0x0ea5e9 },
+    { node: 5, title: 'Aktuator bergerak', desc: 'Silinder menekan benda kerja; posisi aktual (PV) mulai mendekati target.', color: 0x8b5cf6 },
+    { node: 6, title: 'PV terbaca', desc: 'Posisi aktual ditampilkan dan dikirim ke jalur umpan balik.', color: 0x34d399 },
+    { node: 7, title: 'Sensor membaca', desc: 'Sensor posisi mengubah gerak mekanik menjadi sinyal listrik 0–10 V / 4–20 mA.', color: 0xf59e0b },
+    { node: 7, title: 'Loop tertutup', desc: 'Sinyal sensor kembali ke pembanding; error mengecil hingga posisi stabil di target.', color: 0xfacc15, feedback: true }
+  ];
   let statusSprite = null;
   const faultTints = [];
 
@@ -2886,9 +2903,29 @@ function downloadHiroMarker(){const W=3,cw=360,ch=415,rows=Math.ceil(MK_ALL.leng
     return found ? found.getWorldPosition(new THREE.Vector3()) : null;
   }
 
+  function getSceneFitScale(index) {
+    if (index < 0 || index >= SCENE_META.length) return 0.42;
+    if (sceneFitCache[index] !== undefined) return sceneFitCache[index];
+    const g = getScene(index);
+    if (!g) return 0.42;
+    const box = new THREE.Box3().setFromObject(g);
+    const size = box.getSize(new THREE.Vector3());
+    const distZ = 8.5;
+    const viewH = 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) * 0.5) * distZ;
+    const viewW = viewH * camera.aspect;
+    const fit = Math.min(viewW * 0.82 / Math.max(size.x, 0.001), viewH * 0.82 / Math.max(size.y, 0.001), 0.62);
+    sceneFitCache[index] = THREE.MathUtils.clamp(fit, 0.16, 0.62);
+    return sceneFitCache[index];
+  }
+
   function applyZoom() {
-    const s = state.appMode === 'ar' ? THREE.MathUtils.clamp(state.arZoom || 1, 0.55, 2.2) : 1;
-    [sceneCache[state.topicIndex], machineRoot].forEach(g => { if (g && g.scale) g.scale.setScalar(s); });
+    if (state.appMode === 'ar') {
+      const fit = getSceneFitScale(state.topicIndex);
+      const s = fit * THREE.MathUtils.clamp(state.arZoom || 1, 0.55, 2.2);
+      [sceneCache[state.topicIndex], machineRoot].forEach(g => { if (g && g.scale) g.scale.setScalar(s); });
+    } else {
+      [sceneCache[state.topicIndex], machineRoot].forEach(g => { if (g && g.scale) g.scale.setScalar(1); });
+    }
   }
 
   function zoomBy(factor, silent) {
@@ -2989,6 +3026,74 @@ function downloadHiroMarker(){const W=3,cw=360,ch=415,rows=Math.ceil(MK_ALL.leng
     renderExploreNav();
   }
 
+  function renderFlowNav() {
+    let nav = document.getElementById('flow-step-nav');
+    if (!nav) {
+      nav = document.createElement('div');
+      nav.id = 'flow-step-nav';
+      nav.className = 'hidden fixed bottom-24 left-1/2 -translate-x-1/2 z-[72] w-[min(94vw,720px)] rounded-2xl border border-amber-400/50 bg-slate-950/95 p-3 shadow-2xl backdrop-blur';
+      document.body.appendChild(nav);
+    }
+    const flow = window.__flowScene;
+    if (state.topicIndex !== 4 || !flow) {
+      nav.classList.add('hidden');
+      return;
+    }
+    nav.classList.remove('hidden');
+    const stage = flow.stage;
+    const info = FLOW_STAGES[stage];
+    nav.innerHTML = '<div class="flex items-start justify-between gap-3 mb-2"><div class="min-w-0"><div class="text-[11px] font-extrabold text-amber-300">Tahap ' + (stage + 1) + '/' + FLOW_STAGES.length + ' · ' + info.title + '</div>' +
+      '<div class="text-[10px] text-slate-300 leading-snug mt-0.5">' + info.desc + '</div></div>' +
+      '<button onclick="toggleFlowPlay()" class="shrink-0 px-2.5 py-1 rounded-lg text-[10px] font-extrabold ' + (flow.playing ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-200') + '">' + (flow.playing ? 'Jeda' : 'Auto') + '</button></div>' +
+      '<div class="flex gap-2"><button onclick="nextFlowStep(-1)" class="flex-1 px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-bold">Sebelumnya</button>' +
+      '<button onclick="nextFlowStep(1)" class="flex-1 px-2 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-[11px] font-bold">Tahap berikutnya</button></div>';
+  }
+
+  function setFlowStep(step, userAction) {
+    const flow = window.__flowScene;
+    if (!flow) return;
+    const total = FLOW_STAGES.length;
+    flow.stage = ((step % total) + total) % total;
+    state.flowStep = flow.stage;
+    const info = FLOW_STAGES[flow.stage];
+    flow.nodes.forEach((n, i) => {
+      const active = i === info.node;
+      if (n.halo) n.halo.visible = active;
+      if (n.mesh) {
+        n.mesh.scale.setScalar(active ? 1.14 : 1);
+        if (n.mesh.material && n.mesh.material.emissive) {
+          n.mesh.material.emissive.setHex(active ? info.color : 0x000000);
+          n.mesh.material.emissiveIntensity = active ? 0.55 : 0;
+        }
+      }
+      if (n.label && n.label.userData.setText) n.label.userData.setText(active ? '▶ ' + n.title : n.title);
+    });
+    flow.forwardArrows.forEach(a => { if (a.setColor) a.setColor(flow.stage <= 4 ? 0x67e8f9 : 0x155e75); });
+    flow.feedbackArrows.forEach(a => { if (a.setColor) a.setColor(flow.stage >= 6 ? 0xfacc15 : 0x78500b); });
+    if (flow.stageLabel && flow.stageLabel.userData.setText) flow.stageLabel.userData.setText('Tahap ' + (flow.stage + 1) + '/' + total + ' · ' + info.title);
+    if (userAction) {
+      flow.playing = false;
+      state.flowPlaying = false;
+      flow.timer = 0;
+    }
+    renderFlowNav();
+  }
+
+  function nextFlowStep(delta) {
+    const flow = window.__flowScene;
+    setFlowStep((flow ? flow.stage : 0) + delta, true);
+  }
+
+  function toggleFlowPlay() {
+    const flow = window.__flowScene;
+    if (!flow) return;
+    flow.playing = !flow.playing;
+    state.flowPlaying = flow.playing;
+    flow.timer = 0;
+    if (flow.playing && flow.stage >= FLOW_STAGES.length - 1) setFlowStep(0);
+    renderFlowNav();
+  }
+
   window.applyFaultVisual = applyFaultVisual;
   window.__faultTints = faultTints;
   Object.defineProperty(window, '__statusSprite', { get: () => statusSprite });
@@ -3000,6 +3105,10 @@ function downloadHiroMarker(){const W=3,cw=360,ch=415,rows=Math.ceil(MK_ALL.leng
   window.setExploded = setExploded;
   window.exploreStep = exploreStep;
   window.exploreSelect = exploreSelect;
+  window.setFlowStep = setFlowStep;
+  window.nextFlowStep = nextFlowStep;
+  window.toggleFlowPlay = toggleFlowPlay;
+  window.renderFlowNav = renderFlowNav;
 
   function addArrow(parent, from, to, color, headLength) {
     const a = new THREE.Vector3(from[0], from[1], from[2]);
@@ -3022,11 +3131,199 @@ function downloadHiroMarker(){const W=3,cw=360,ch=415,rows=Math.ceil(MK_ALL.leng
     return particles;
   }
 
+  function addBolts(parent, pos, count, radius, mat, key) {
+    const grp = new THREE.Group();
+    grp.position.set(pos[0], pos[1], pos[2]);
+    parent.add(grp);
+    for (let i = 0; i < count; i++) {
+      const a = i / count * Math.PI * 2;
+      addMesh(grp, new THREE.SphereGeometry(0.045, 10, 8), mat, [Math.cos(a) * radius, Math.sin(a) * radius, 0], key);
+    }
+    return grp;
+  }
+
+  function addGauge(parent, pos, key, tint) {
+    const grp = new THREE.Group();
+    grp.position.set(pos[0], pos[1], pos[2]);
+    parent.add(grp);
+    addCyl(grp, [0, 0, 0], 0.17, 0.17, 0.08, MAT.steel, key, [Math.PI / 2, 0, 0]);
+    addCyl(grp, [0, 0, 0.05], 0.135, 0.135, 0.012, new THREE.MeshBasicMaterial({ color: tint || 0xe2e8f0 }), null, [Math.PI / 2, 0, 0]);
+    const needle = addBox(grp, [0, 0.04, 0.065], [0.018, 0.1, 0.01], MAT.red);
+    needle.rotation.z = 0.7;
+    addMesh(grp, new THREE.SphereGeometry(0.025, 10, 8), MAT.dark, [0, 0, 0.07]);
+    for (let i = 0; i < 8; i++) {
+      const a = i / 8 * Math.PI * 2;
+      addBox(grp, [Math.cos(a) * 0.105, Math.sin(a) * 0.105, 0.064], [0.012, 0.022, 0.006], MAT.dark).rotation.z = a;
+    }
+    grp.userData.needle = needle;
+    return grp;
+  }
+
+  function addCompressorAssembly(parent, pos, key) {
+    const grp = new THREE.Group();
+    grp.position.set(pos[0], pos[1], pos[2]);
+    parent.add(grp);
+    addCyl(grp, [0, 0, 0], 0.55, 0.55, 1.7, MAT.blue, key, [0, 0, Math.PI / 2]);
+    [-0.85, 0.85].forEach(x => {
+      const dome = addMesh(grp, new THREE.SphereGeometry(0.55, 24, 16), MAT.blue, [x, 0, 0], key);
+      dome.scale.x = 0.34;
+    });
+    [-0.52, 0.52].forEach(x => {
+      const strap = addMesh(grp, new THREE.TorusGeometry(0.56, 0.045, 8, 28), MAT.steel, [x, 0, 0]);
+      strap.rotation.y = Math.PI / 2;
+      strap.scale.set(1, 1, 1);
+    });
+    [-0.62, 0.62].forEach(x => addBox(grp, [x, -0.68, 0], [0.22, 0.3, 0.85], MAT.dark));
+    addCyl(grp, [-0.12, 0.86, 0], 0.31, 0.31, 0.82, MAT.dark, key, [0, 0, Math.PI / 2]);
+    for (let i = 0; i < 9; i++) addBox(grp, [-0.12 + i * 0.075 - 0.3, 0.86, 0], [0.025, 0.64, 0.64], MAT.steel);
+    const fan = new THREE.Group();
+    fan.position.set(-0.66, 0.86, 0);
+    grp.add(fan);
+    const ring = addMesh(fan, new THREE.TorusGeometry(0.32, 0.035, 8, 30), MAT.steel, [0, 0, 0]);
+    ring.rotation.y = Math.PI / 2;
+    for (let i = 0; i < 6; i++) {
+      const blade = addBox(fan, [0, 0.2, 0], [0.035, 0.24, 0.12], MAT.cyan);
+      blade.rotation.x = i * Math.PI / 3;
+    }
+    addMesh(fan, new THREE.SphereGeometry(0.07, 12, 10), MAT.dark, [0, 0, 0]);
+    addGauge(grp, [0.52, 0.72, 0.45], key, 0xe2e8f0);
+    addBox(grp, [0.28, 0.62, -0.42], [0.3, 0.24, 0.16], MAT.dark, key);
+    addCyl(grp, [0.98, 0, 0], 0.1, 0.1, 0.52, MAT.steel, key, [0, 0, Math.PI / 2]);
+    addCyl(grp, [0.1, -0.59, 0.38], 0.08, 0.08, 0.24, MAT.amber, key);
+    addBolts(grp, [0.3, 0.62, -0.505], 4, 0.1, MAT.steel);
+    return { group: grp, fan };
+  }
+
+  function addFRLAssembly(parent, pos, key) {
+    const grp = new THREE.Group();
+    grp.position.set(pos[0], pos[1], pos[2]);
+    parent.add(grp);
+    addBox(grp, [0, 0.2, 0], [1.45, 0.16, 0.44], MAT.steel, key);
+    [-0.5, -0.05, 0.42].forEach((x, idx) => {
+      addCyl(grp, [x, -0.18, 0], idx === 1 ? 0.21 : 0.18, idx === 1 ? 0.21 : 0.18, 0.44, idx === 1 ? MAT.glass : MAT.glass, key);
+      addCyl(grp, [x, 0.07, 0], 0.22, 0.22, 0.12, MAT.steel, key);
+      addCyl(grp, [x, -0.45, 0], 0.12, 0.08, 0.16, MAT.amber, key);
+      const clamp = addMesh(grp, new THREE.TorusGeometry(0.2, 0.03, 8, 24), MAT.steel, [x, -0.2, 0]);
+      clamp.rotation.x = Math.PI / 2;
+    });
+    addCyl(grp, [-0.05, 0.4, 0], 0.19, 0.19, 0.14, MAT.amber, key);
+    addGauge(grp, [0.18, 0.5, 0.3], key, 0xf8fafc);
+    addBox(grp, [0.42, -0.03, 0.25], [0.14, 0.22, 0.06], new THREE.MeshBasicMaterial({ color: 0x67e8f9 }));
+    addBox(grp, [0, 0.36, -0.29], [1.1, 0.1, 0.08], MAT.dark);
+    addBolts(grp, [0, 0.2, 0.23], 6, 0.55, MAT.steel);
+    return { group: grp };
+  }
+
+  function addValveAssembly(parent, pos, key, tint) {
+    const grp = new THREE.Group();
+    grp.position.set(pos[0], pos[1], pos[2]);
+    parent.add(grp);
+    const bodyMat = new THREE.MeshPhysicalMaterial({ color: tint || 0xcbd5e1, transparent: true, opacity: 0.52, roughness: 0.16, metalness: 0.25 });
+    addBox(grp, [0, 0, 0], [1.05, 0.62, 0.55], bodyMat, key);
+    [-0.61, 0.61].forEach(x => addCyl(grp, [x, 0, 0], 0.23, 0.23, 0.22, MAT.steel, key, [0, 0, Math.PI / 2]));
+    [-0.48, 0.48].forEach(z => {
+      addBox(grp, [0, 0.04, z], [0.44, 0.36, 0.24], MAT.dark, key);
+      addCyl(grp, [0, 0.04, z + Math.sign(z) * 0.18], 0.17, 0.17, 0.12, MAT.blue, key, [Math.PI / 2, 0, 0]);
+      addBolts(grp, [0, 0.04, z + Math.sign(z) * 0.25], 4, 0.13, MAT.steel);
+    });
+    [-0.36, 0.36].forEach(x => {
+      addCyl(grp, [x, -0.39, 0], 0.12, 0.12, 0.2, MAT.steel, key);
+      addMesh(grp, new THREE.TorusGeometry(0.12, 0.025, 8, 20), MAT.dark, [x, -0.49, 0]).rotation.x = Math.PI / 2;
+    });
+    addCyl(grp, [0, 0, 0], 0.07, 0.07, 1.55, MAT.steel, key, [0, 0, Math.PI / 2]);
+    addBox(grp, [0, 0.42, 0], [0.28, 0.16, 0.22], MAT.cyan, key);
+    addBolts(grp, [0, 0.32, 0.285], 4, 0.42, MAT.steel);
+    return { group: grp };
+  }
+
+  function addCylinderBarrel(parent, pos, key, opt) {
+    const r = opt && opt.radius ? opt.radius : 0.46;
+    const h = opt && opt.height ? opt.height : 1.9;
+    const grp = new THREE.Group();
+    grp.position.set(pos[0], pos[1], pos[2]);
+    parent.add(grp);
+    addCyl(grp, [0, 0, 0], r, r, h, MAT.glass, key);
+    [-1, 1].forEach(s => {
+      addCyl(grp, [0, s * (h / 2 + 0.06), 0], r + 0.08, r + 0.08, 0.2, MAT.steel, key);
+      addMesh(grp, new THREE.TorusGeometry(r * 0.72, 0.035, 8, 28), MAT.dark, [0, s * (h / 2 + 0.17), 0]).rotation.x = Math.PI / 2;
+    });
+    [[-1, -1], [-1, 1], [1, -1], [1, 1]].forEach(p => addCyl(grp, [p[0] * r * 0.82, 0, p[1] * r * 0.82], 0.035, 0.035, h + 0.32, MAT.steel));
+    [-1, 1].forEach(s => addCyl(grp, [s * r * 0.95, h * 0.2, 0], 0.09, 0.09, 0.26, MAT.blue, key, [0, 0, Math.PI / 2]));
+    addBox(grp, [0, 0, -r - 0.09], [0.17, h * 0.7, 0.12], MAT.dark, key);
+    addBox(grp, [0, h * 0.18, -r - 0.17], [0.24, 0.3, 0.08], MAT.amber, key);
+    return { group: grp };
+  }
+
+  function addPumpTankAssembly(parent, pos, key) {
+    const grp = new THREE.Group();
+    grp.position.set(pos[0], pos[1], pos[2]);
+    parent.add(grp);
+    addBox(grp, [0, 0, 0], [1.5, 1.25, 1.05], MAT.amber, key);
+    addBox(grp, [0, -0.08, 0.54], [1.25, 0.74, 0.04], MAT.oil);
+    addBox(grp, [0, 0.58, 0], [1.55, 0.08, 1.1], MAT.steel, key);
+    addCyl(grp, [-0.48, 0.72, 0.12], 0.16, 0.16, 0.2, MAT.dark, key);
+    addCyl(grp, [0.45, 0.16, 0.57], 0.1, 0.1, 0.5, MAT.glass, key);
+    [-0.55, 0.55].forEach(x => addBox(grp, [x, -0.73, 0], [0.2, 0.28, 0.9], MAT.dark));
+    addCyl(grp, [1.18, 0.28, 0], 0.42, 0.42, 0.72, MAT.dark, key, [0, 0, Math.PI / 2]);
+    for (let i = 0; i < 8; i++) addBox(grp, [1.18 + i * 0.075 - 0.26, 0.28, 0], [0.022, 0.78, 0.78], MAT.steel);
+    const gear = new THREE.Group();
+    gear.position.set(0.72, 0.28, 0);
+    grp.add(gear);
+    for (let i = 0; i < 8; i++) {
+      const tooth = addBox(gear, [0, 0.38, 0], [0.09, 0.22, 0.2], MAT.steel);
+      tooth.rotation.z = i * Math.PI / 4;
+    }
+    addMesh(gear, new THREE.SphereGeometry(0.28, 16, 12), MAT.steel, [0, 0, 0]);
+    addGauge(grp, [0.35, 0.9, 0.42], key, 0xfde68a);
+    addCyl(grp, [1.6, 0.28, 0], 0.1, 0.1, 0.42, MAT.steel, key, [0, 0, Math.PI / 2]);
+    addCyl(grp, [-0.45, -0.72, 0.3], 0.09, 0.09, 0.18, MAT.steel, key);
+    return { group: grp, gear };
+  }
+
+  function addReliefAssembly(parent, pos, key) {
+    const grp = new THREE.Group();
+    grp.position.set(pos[0], pos[1], pos[2]);
+    parent.add(grp);
+    addBox(grp, [0, 0, 0], [0.62, 1.0, 0.52], MAT.steel, key);
+    const spring = new THREE.Group();
+    spring.position.y = -0.08;
+    grp.add(spring);
+    for (let i = 0; i < 6; i++) addMesh(spring, new THREE.TorusGeometry(0.21, 0.035, 8, 18), MAT.steel, [0, i * 0.14 - 0.35, 0]).rotation.x = Math.PI / 2;
+    addBox(grp, [0, 0.58, 0], [0.72, 0.18, 0.58], MAT.red, key);
+    addCyl(grp, [0, -0.62, 0], 0.13, 0.13, 0.24, MAT.amber, key);
+    addCyl(grp, [0, 0.2, 0.35], 0.1, 0.1, 0.3, MAT.steel, key, [Math.PI / 2, 0, 0]);
+    addGauge(grp, [0.44, 0.42, 0.16], key, 0xfca5a5);
+    return { group: grp, spring };
+  }
+
+  function addSensorBar(parent, pos, key, height) {
+    const h = height || 1.3;
+    const grp = new THREE.Group();
+    grp.position.set(pos[0], pos[1], pos[2]);
+    parent.add(grp);
+    addBox(grp, [0, 0, 0], [0.18, h, 0.2], MAT.steel, key);
+    addBox(grp, [0, h * 0.18, 0.14], [0.3, 0.34, 0.14], MAT.amber, key);
+    addCyl(grp, [0, -h / 2 - 0.12, 0], 0.07, 0.07, 0.3, MAT.dark, key);
+    addTube(grp, [[0, -h / 2 - 0.26, 0], [0.25, -h / 2 - 0.46, 0]], 0.035, MAT.dark);
+    return { group: grp };
+  }
+
+  function addControllerPanel(parent, pos, key, accent) {
+    const grp = new THREE.Group();
+    grp.position.set(pos[0], pos[1], pos[2]);
+    parent.add(grp);
+    addBox(grp, [0, 0, 0], [1.15, 0.8, 0.42], MAT.dark, key);
+    addBox(grp, [0, 0.1, 0.23], [0.86, 0.42, 0.03], new THREE.MeshBasicMaterial({ color: 0x082f49 }), key);
+    addBox(grp, [-0.24, 0.1, 0.25], [0.28, 0.08, 0.01], new THREE.MeshBasicMaterial({ color: accent || 0x22d3ee }));
+    [0, 1, 2].forEach(i => addMesh(grp, new THREE.SphereGeometry(0.05, 10, 8), new THREE.MeshBasicMaterial({ color: [0x34d399, 0xfacc15, 0xef4444][i] }), [-0.3 + i * 0.3, -0.2, 0.24]));
+    addBolts(grp, [0, 0, 0.22], 4, 0.47, MAT.steel);
+    return { group: grp };
+  }
+
   function buildOpenClosed() {
     const g = new THREE.Group();
     addBox(g, [0, -0.08, 0], [12.5, 0.18, 4.4], MAT.dark);
-    addCyl(g, [0, 0.92, -1.6], 0.38, 0.38, 1.25, MAT.blue, 'power', [0, 0, Math.PI / 2]);
-    addCyl(g, [0, 1.55, -1.6], 0.22, 0.22, 0.5, MAT.steel, 'power');
+    addCompressorAssembly(g, [0, 0.92, -1.6], 'power');
     addLabel(g, 'Sumber tenaga 6 bar', [0, 2.25, -1.6], '#7dd3fc', 2.8);
     const store = { openPiston: null, closedPiston: null, load: null };
 
@@ -3035,14 +3332,14 @@ function downloadHiroMarker(){const W=3,cw=360,ch=415,rows=Math.ceil(MK_ALL.leng
       addBox(g, [x, 0.12, 0], [4.7, 0.22, 2.7], new THREE.MeshStandardMaterial({ color: closed ? 0x0f5132 : 0x3f1d2b, metalness: 0.4, roughness: 0.5 }));
       addLabel(g, closed ? 'CLOSED LOOP · ada sensor' : 'OPEN LOOP · tanpa sensor', [x, 4.1, 0], closed ? '#6ee7b7' : '#fda4af', 3.5);
 
-      addBox(g, [x - 1.45, 0.85, 0], [0.75, 0.7, 0.7], closed ? MAT.green : MAT.amber, 'controller');
+      addControllerPanel(g, [x - 1.45, 0.85, 0], 'controller', closed ? 0x34d399 : 0xfacc15);
       addLabel(g, closed ? 'Kontroler' : 'Timer 2 dtk', [x - 1.45, 1.55, 0], '#e2e8f0', 1.6);
 
-      addBox(g, [x - 0.35, 0.7, 0], [0.7, 0.5, 0.55], MAT.blue, 'valve');
+      addValveAssembly(g, [x - 0.35, 0.7, 0], 'valve', closed ? 0xcbd5e1 : 0xf5d0a9);
       addTube(g, [[x - 1.05, 0.85, 0], [x - 0.7, 0.8, 0]], 0.07, MAT.steel);
       addTube(g, [[x, 0.8, 0], [x + 0.35, 1.35, 0]], 0.07, closed ? MAT.cyan : MAT.blue);
 
-      addCyl(g, [x + 1.0, 1.65, 0], 0.42, 0.42, 1.9, MAT.glass, 'cylinder', [0, 0, Math.PI / 2]);
+      addCylinderBarrel(g, [x + 1.0, 1.65, 0], 'cylinder', { radius: 0.42, height: 1.9 }).group.rotation.z = Math.PI / 2;
       const piston = new THREE.Group();
       piston.position.set(x + 0.25, 1.65, 0);
       g.add(piston);
@@ -3055,7 +3352,7 @@ function downloadHiroMarker(){const W=3,cw=360,ch=415,rows=Math.ceil(MK_ALL.leng
       load.visible = false;
 
       if (closed) {
-        addBox(g, [x + 1.0, 2.6, 0], [0.3, 0.8, 0.3], MAT.amber, 'sensor');
+        addSensorBar(g, [x + 1.0, 2.6, 0], 'sensor', 0.8);
         addDashed(g, [[x + 1.0, 2.35, 0], [x - 1.45, 2.35, 0], [x - 1.45, 1.25, 0]], 0xfacc15);
         addLabel(g, 'PV → e = SP − PV', [x + 0.1, 3.15, 0], '#fde68a', 2.7);
         store.closedPiston = piston;
@@ -3080,31 +3377,20 @@ function downloadHiroMarker(){const W=3,cw=360,ch=415,rows=Math.ceil(MK_ALL.leng
     addBox(g, [0, -0.08, 0], [12.5, 0.18, 4.2], MAT.dark);
     addLabel(g, 'PNEUMATIK · udara termampatkan → atmosfer', [0, 4.4, 0], '#67e8f9', 4.6);
 
-    const tank = addCyl(g, [-4.4, 1.05, 0], 0.55, 0.55, 1.7, MAT.blue, 'power', [0, 0, Math.PI / 2]);
-    const motor = addCyl(g, [-4.4, 1.75, 0], 0.3, 0.3, 0.75, MAT.dark, 'power', [0, 0, Math.PI / 2]);
-    const fan = new THREE.Group();
-    fan.position.set(-4.9, 1.75, 0);
-    g.add(fan);
-    for (let i = 0; i < 5; i++) {
-      const blade = addBox(fan, [0, 0.34, 0], [0.08, 0.6, 0.16], MAT.steel);
-      blade.rotation.z = i * Math.PI * 2 / 5;
-    }
+    const compressor = addCompressorAssembly(g, [-4.4, 1.05, 0], 'power');
+    const fan = compressor.fan;
     addLabel(g, 'Kompresor + tangki', [-4.4, 2.45, 0], '#e2e8f0', 2.8);
 
-    addMesh(g, new THREE.BoxGeometry(0.95, 0.22, 0.36), MAT.steel, [-2.6, 1.15, 0], 'conditioning');
-    [-2.9, -2.3].forEach(x => addCyl(g, [x, 0.78, 0], 0.16, 0.14, 0.55, MAT.glass, 'conditioning'));
-    addCyl(g, [-2.6, 1.5, 0.1], 0.16, 0.16, 0.09, new THREE.MeshBasicMaterial({ color: 0xf8fafc }), null, [Math.PI / 2, 0, 0]);
+    addFRLAssembly(g, [-2.6, 1.15, 0], 'conditioning');
     addLabel(g, 'FRL · filter–regulator–lubricator', [-2.6, 2.25, 0], '#bae6fd', 3.8);
 
-    addBox(g, [-0.9, 0.75, 0], [1.05, 0.62, 0.55], new THREE.MeshPhysicalMaterial({ color: 0xcbd5e1, transparent: true, opacity: 0.42, roughness: 0.18 }), 'valve');
-    addCyl(g, [-1.55, 0.75, 0], 0.2, 0.2, 0.35, MAT.blue, 'valve', [0, 0, Math.PI / 2]);
-    addCyl(g, [-0.25, 0.75, 0], 0.2, 0.2, 0.35, MAT.blue, 'valve', [0, 0, Math.PI / 2]);
+    addValveAssembly(g, [-0.9, 0.75, 0], 'valve', 0xcbd5e1);
     addLabel(g, 'Katup proporsional 4/3', [-0.9, 1.7, 0], '#e2e8f0', 2.9);
-    addBox(g, [-3.35, 2.85, 0], [0.95, 0.5, 0.4], MAT.dark, 'controller');
-    addBox(g, [3.1, 2.55, 0], [0.2, 0.7, 0.2], MAT.amber, 'sensor');
+    addControllerPanel(g, [-3.35, 2.85, 0], 'controller', 0x22d3ee);
+    addSensorBar(g, [3.1, 2.55, 0], 'sensor', 0.7);
     addDashed(g, [[3.1, 2.55, 0], [3.1, 3.35, 0], [-3.35, 3.35, 0], [-3.35, 3.12, 0]], 0xfacc15);
 
-    addCyl(g, [2.2, 1.55, 0], 0.46, 0.46, 1.9, MAT.glass, 'cylinder');
+    addCylinderBarrel(g, [2.2, 1.55, 0], 'cylinder', { radius: 0.46, height: 1.9 });
     const piston = new THREE.Group();
     piston.position.set(2.2, 2.25, 0);
     g.add(piston);
@@ -3115,9 +3401,9 @@ function downloadHiroMarker(){const W=3,cw=360,ch=415,rows=Math.ceil(MK_ALL.leng
     addBox(g, [3.6, 0.45, 0], [0.45, 0.35, 0.45], MAT.red);
     addLabel(g, 'Silinder + beban', [2.2, 3.05, 0], '#e2e8f0', 2.5);
 
-    const c1 = addTube(g, [[-3.6, 1.05, 0], [-3.05, 1.15, 0]], 0.075, MAT.cyan).curve;
-    const c2 = addTube(g, [[-2.15, 1.15, 0], [-1.45, 0.85, 0]], 0.075, MAT.cyan).curve;
-    const c3 = addTube(g, [[-0.4, 0.85, 0], [0.7, 0.85, 0], [0.7, 2.45, 0], [1.75, 2.45, 0]], 0.075, MAT.cyan).curve;
+    const c1 = addTube(g, [[-3.16, 1.05, 0], [-3.32, 1.15, 0]], 0.075, MAT.cyan).curve;
+    const c2 = addTube(g, [[-2.18, 1.15, 0], [-1.5, 0.85, 0]], 0.075, MAT.cyan).curve;
+    const c3 = addTube(g, [[-0.3, 0.85, 0], [0.7, 0.85, 0], [0.7, 2.45, 0], [1.75, 2.45, 0]], 0.075, MAT.cyan).curve;
     const c4 = addTube(g, [[2.6, 1.0, 0], [3.5, 1.0, 0], [3.9, 1.8, 0]], 0.06, MAT.steel).curve;
     addDashed(g, [[2.2, 2.8, 0], [2.2, 3.55, 0], [-0.9, 3.55, 0], [-0.9, 1.12, 0]], 0xfacc15);
     const particles = addParticleSet(g, [c1, c2, c3, c4], 0x67e8f9, 4, 0.075);
@@ -3138,32 +3424,19 @@ function downloadHiroMarker(){const W=3,cw=360,ch=415,rows=Math.ceil(MK_ALL.leng
     addBox(g, [0, -0.08, 0], [12.5, 0.18, 4.2], MAT.dark);
     addLabel(g, 'HIDROLIK · oli bersirkulasi kembali ke tangki', [0, 4.4, 0], '#fbbf24', 4.6);
 
-    addBox(g, [-4.5, 0.72, 0], [1.5, 1.25, 1.05], MAT.amber, 'conditioning');
-    addBox(g, [-4.5, 0.55, 0.54], [1.25, 0.75, 0.04], MAT.oil);
-    addCyl(g, [-3.0, 1.0, 0], 0.42, 0.42, 0.7, MAT.dark, 'power', [0, 0, Math.PI / 2]);
-    const gear = new THREE.Group();
-    gear.position.set(-3.45, 1.0, 0);
-    g.add(gear);
-    for (let i = 0; i < 8; i++) {
-      const tooth = addBox(gear, [0, 0.38, 0], [0.09, 0.22, 0.2], MAT.steel);
-      tooth.rotation.z = i * Math.PI / 4;
-    }
+    const pump = addPumpTankAssembly(g, [-4.5, 0.72, 0], 'conditioning');
+    const gear = pump.gear;
     addLabel(g, 'Tangki oli + pompa', [-3.75, 2.0, 0], '#fde68a', 3.0);
 
-    const spring = new THREE.Group();
-    spring.position.set(-1.85, 1.1, 0);
-    g.add(spring);
-    for (let i = 0; i < 5; i++) {
-      addMesh(spring, new THREE.TorusGeometry(0.2, 0.035, 8, 18), MAT.steel, [0, i * 0.16 - 0.32, 0], 'valve').rotation.x = Math.PI / 2;
-    }
-    addBox(spring, [0, 0.58, 0], [0.55, 0.16, 0.4], MAT.red, 'valve');
+    const relief = addReliefAssembly(g, [-1.85, 1.1, 0], 'valve');
+    const spring = relief.spring;
     addLabel(g, 'Relief valve · batas aman', [-1.85, 2.2, 0], '#fca5a5', 3.1);
 
-    addBox(g, [-0.55, 0.75, 0], [1.05, 0.62, 0.55], new THREE.MeshPhysicalMaterial({ color: 0xd6d3ce, transparent: true, opacity: 0.44, roughness: 0.16 }), 'valve');
-    addBox(g, [0.95, 2.85, 0], [0.9, 0.48, 0.38], MAT.dark, 'controller');
-    addBox(g, [3.1, 2.6, 0], [0.2, 0.7, 0.2], MAT.amber, 'sensor');
+    addValveAssembly(g, [-0.55, 0.75, 0], 'valve', 0xd6d3ce);
+    addControllerPanel(g, [0.95, 2.85, 0], 'controller', 0xfacc15);
+    addSensorBar(g, [3.1, 2.6, 0], 'sensor', 0.7);
     addDashed(g, [[3.1, 2.6, 0], [3.1, 3.35, 0], [0.95, 3.35, 0], [0.95, 3.12, 0]], 0xfacc15);
-    addCyl(g, [2.2, 1.55, 0], 0.46, 0.46, 1.9, MAT.glass, 'cylinder');
+    addCylinderBarrel(g, [2.2, 1.55, 0], 'cylinder', { radius: 0.46, height: 1.9 });
     const piston = new THREE.Group();
     piston.position.set(2.2, 2.3, 0);
     g.add(piston);
@@ -3173,7 +3446,7 @@ function downloadHiroMarker(){const W=3,cw=360,ch=415,rows=Math.ceil(MK_ALL.leng
     addBox(g, [2.2, 0.35, 0], [1.0, 0.5, 0.7], new THREE.MeshStandardMaterial({ color: 0x3b82f6, metalness: 0.3, roughness: 0.45 }));
     addLabel(g, 'Silinder hidrolik · gaya besar & kaku', [2.2, 3.05, 0], '#fde68a', 3.6);
 
-    const c1 = addTube(g, [[-3.75, 1.0, 0], [-2.3, 1.0, 0]], 0.075, MAT.amber).curve;
+    const c1 = addTube(g, [[-2.9, 1.0, 0], [-2.3, 1.0, 0]], 0.075, MAT.amber).curve;
     const c2 = addTube(g, [[-1.3, 1.0, 0], [-1.05, 0.8, 0]], 0.075, MAT.amber).curve;
     const c3 = addTube(g, [[0.0, 0.8, 0], [0.8, 0.8, 0], [0.8, 2.45, 0], [1.75, 2.45, 0]], 0.075, MAT.amber).curve;
     const c4 = addTube(g, [[-0.85, 0.5, 0.35], [-1.6, 0.5, 0.35], [-4.2, 0.5, 0.35]], 0.065, new THREE.MeshStandardMaterial({ color: 0xb45309, metalness: 0.5, roughness: 0.3 })).curve;
@@ -3207,12 +3480,12 @@ function downloadHiroMarker(){const W=3,cw=360,ch=415,rows=Math.ceil(MK_ALL.leng
       body.position.y = 0.75;
       pedestal.add(body);
       const key = keys[i];
-      if (i === 0) { addCyl(body, [0, 0.35, 0], 0.45, 0.45, 1.2, MAT.blue, key, [0, 0, Math.PI / 2]); addCyl(body, [0, 1.0, 0], 0.25, 0.25, 0.55, MAT.dark, key); }
-      if (i === 1) { addBox(body, [0, 0.45, 0], [0.9, 0.22, 0.36], MAT.steel, key); [-0.26, 0.26].forEach(bx => addCyl(body, [bx, 0.05, 0], 0.15, 0.13, 0.48, MAT.glass, key)); }
-      if (i === 2) { addBox(body, [0, 0.35, 0], [1.0, 0.5, 0.55], MAT.glass, key); [-0.68, 0.68].forEach(sx => addCyl(body, [sx, 0.35, 0], 0.18, 0.18, 0.34, MAT.blue, key, [0, 0, Math.PI / 2])); }
-      if (i === 3) { addCyl(body, [0, 0.45, 0], 0.34, 0.34, 1.4, MAT.glass, key); addCyl(body, [0, 0.45, 0], 0.27, 0.27, 0.16, MAT.amber, key); }
-      if (i === 4) { addBox(body, [0, 0.5, 0], [0.28, 1.3, 0.28], MAT.amber, key); addBox(body, [0, -0.15, 0], [0.42, 0.2, 0.42], MAT.steel, key); }
-      if (i === 5) { addBox(body, [0, 0.4, 0], [1.2, 0.8, 0.4], MAT.dark, key); addBox(body, [0, 0.42, 0.21], [0.95, 0.52, 0.03], new THREE.MeshBasicMaterial({ color: 0x0f172a }), key); }
+      if (i === 0) { addCompressorAssembly(body, [0, 0.55, 0], key); body.scale.setScalar(0.78); }
+      if (i === 1) { addFRLAssembly(body, [0, 0.55, 0], key); body.scale.setScalar(0.88); }
+      if (i === 2) { addValveAssembly(body, [0, 0.55, 0], key, 0xcbd5e1); body.scale.setScalar(0.88); }
+      if (i === 3) { addCylinderBarrel(body, [0, 0.6, 0], key, { radius: 0.34, height: 1.4 }); body.scale.setScalar(0.92); }
+      if (i === 4) { addSensorBar(body, [0, 0.6, 0], key, 1.3); }
+      if (i === 5) { addControllerPanel(body, [0, 0.55, 0], key, 0x22d3ee); }
       addLabel(g, (i + 1) + '. ' + names[i], [x, 2.5, 0], i === 4 ? '#fde68a' : '#e2e8f0', 2.4);
       groups.push(body);
     });
@@ -3234,6 +3507,9 @@ function downloadHiroMarker(){const W=3,cw=360,ch=415,rows=Math.ceil(MK_ALL.leng
   function buildBlockDiagram() {
     const g = new THREE.Group();
     addBox(g, [0, -0.08, 0], [15, 0.18, 4.2], MAT.dark);
+    const flow = { nodes: [], forwardArrows: [], feedbackArrows: [], stageLabel: null, stage: 0, playing: false, timer: 0 };
+    window.__flowScene = flow;
+    window.__flowStages = FLOW_STAGES;
     const nodes = [
       { t: 'Sumber', x: -6.0, y: 2.2, c: 0x0ea5e9, k: 'power' },
       { t: 'SP', x: -4.4, y: 2.2, c: 0x22d3ee, k: 'controller' },
@@ -3245,17 +3521,24 @@ function downloadHiroMarker(){const W=3,cw=360,ch=415,rows=Math.ceil(MK_ALL.leng
       { t: 'Sensor', x: 4.5, y: 0.35, c: 0xf59e0b, k: 'sensor' }
     ];
     nodes.forEach(n => {
-      addBox(g, [n.x, n.y, 0], [1.3, 0.8, 0.5], new THREE.MeshStandardMaterial({ color: n.c, metalness: 0.58, roughness: 0.2 }), n.k);
-      addLabel(g, n.t, [n.x, n.y + 0.78, 0], '#ffffff', 1.5);
+      const holder = new THREE.Group();
+      holder.position.set(n.x, n.y, 0);
+      g.add(holder);
+      const mesh = addBox(holder, [0, 0, 0], [1.3, 0.8, 0.5], new THREE.MeshStandardMaterial({ color: n.c, metalness: 0.58, roughness: 0.2, emissive: 0x000000 }), n.k);
+      const halo = addMesh(holder, new THREE.TorusGeometry(0.83, 0.035, 8, 40), new THREE.MeshBasicMaterial({ color: n.c, transparent: true, opacity: 0.9 }), [0, 0, -0.3]);
+      halo.visible = false;
+      const label = addLabel(holder, n.t, [0, 1.02, 0], '#ffffff', 1.5);
+      flow.nodes.push({ mesh, halo, label, title: n.t });
     });
-    [[-5.0, -5.15], [-3.55, -3.75], [-2.2, -2.35], [-0.75, -0.45], [1.05, 1.35], [2.85, 3.75]].forEach(pair => addArrow(g, [pair[0], 2.2, 0], [pair[1], 2.2, 0], 0x67e8f9, 0.22));
-    addArrow(g, [4.5, 1.75, 0], [4.5, 0.8, 0], 0xfacc15, 0.22);
-    addArrow(g, [3.75, 0.35, 0], [-3.0, 0.35, 0], 0xfacc15, 0.22);
-    addArrow(g, [-3.0, 0.35, 0], [-3.0, 1.75, 0], 0xfacc15, 0.22);
+    [[-5.0, -5.15], [-3.55, -3.75], [-2.2, -2.35], [-0.75, -0.45], [1.05, 1.35], [2.85, 3.75]].forEach(pair => flow.forwardArrows.push(addArrow(g, [pair[0], 2.2, 0], [pair[1], 2.2, 0], 0x67e8f9, 0.22)));
+    flow.feedbackArrows.push(addArrow(g, [4.5, 1.75, 0], [4.5, 0.8, 0], 0xfacc15, 0.22));
+    flow.feedbackArrows.push(addArrow(g, [3.75, 0.35, 0], [-3.0, 0.35, 0], 0xfacc15, 0.22));
+    flow.feedbackArrows.push(addArrow(g, [-3.0, 0.35, 0], [-3.0, 1.75, 0], 0xfacc15, 0.22));
     addLabel(g, 'umpan balik negatif', [0.3, 0.05, 0], '#fde68a', 3.0);
+    flow.stageLabel = addLabel(g, 'Tahap 1/' + FLOW_STAGES.length + ' · Setpoint masuk', [0, 4.55, 0], '#fde68a', 5.6);
 
-    const errorLabel = addLabel(g, 'e = 100 mm', [-3.0, 3.4, 0], '#fde68a', 2.2);
-    const controlLabel = addLabel(g, 'u = 5,0 V', [0.3, 3.4, 0], '#67e8f9', 2.2);
+    const errorLabel = addLabel(g, 'e = 100 mm', [-3.0, 3.45, 0], '#fde68a', 2.2);
+    const controlLabel = addLabel(g, 'u = 5,0 V', [0.3, 3.45, 0], '#67e8f9', 2.2);
     const forward = new THREE.CatmullRomCurve3([
       new THREE.Vector3(-6.0, 2.2, 0.35), new THREE.Vector3(-4.4, 2.2, 0.35), new THREE.Vector3(-1.5, 2.2, 0.35),
       new THREE.Vector3(0.3, 2.2, 0.35), new THREE.Vector3(2.1, 2.2, 0.35), new THREE.Vector3(4.5, 2.2, 0.35)
@@ -3264,14 +3547,22 @@ function downloadHiroMarker(){const W=3,cw=360,ch=415,rows=Math.ceil(MK_ALL.leng
       new THREE.Vector3(4.5, 0.35, 0.35), new THREE.Vector3(0, 0.35, 0.35), new THREE.Vector3(-3.0, 0.35, 0.35), new THREE.Vector3(-3.0, 2.2, 0.35)
     ]);
     const tokens = addParticleSet(g, [forward, back], 0xf8fafc, 4, 0.11);
+    setFlowStep(0);
 
     g.userData.animate = (dt, t) => {
+      if (flow.playing) {
+        flow.timer += dt;
+        if (flow.timer > 2.6) {
+          flow.timer = 0;
+          setFlowStep(flow.stage + 1);
+        }
+      }
       const pv = 100 * (1 - Math.exp(-t * 0.85));
       const e = Math.max(0, state.setpoint - pv);
       const u = e * 0.05 * state.kpMul;
       errorLabel.userData.setText('e = ' + e.toFixed(1) + ' mm');
       controlLabel.userData.setText('u = ' + u.toFixed(2) + ' V');
-      tokens.forEach(p => { p.t = (p.t + dt * 0.22) % 1; p.mesh.position.copy(p.curve.getPointAt(p.t)); });
+      tokens.forEach(p => { p.t = (p.t + dt * (flow.playing ? 0.34 : 0.22)) % 1; p.mesh.position.copy(p.curve.getPointAt(p.t)); });
     };
     return g;
   }
@@ -3374,9 +3665,7 @@ function downloadHiroMarker(){const W=3,cw=360,ch=415,rows=Math.ceil(MK_ALL.leng
       addBox(g, [c.x, 0.12, 0], [4.6, 0.24, 3.0], MAT.dark);
       addBox(g, [c.x - 1.55, 0.48, 0], [0.85, 0.6, 0.7], c.x < 0 ? MAT.blue : MAT.amber, c.x < 0 ? 'power' : 'conditioning');
       addCyl(g, [c.x + 1.45, 0.85, 0], 0.2, 0.2, 0.45, MAT.cyan, 'valve', [0, 0, Math.PI / 2]);
-      addCyl(g, [c.x, 1.6, 0], c.r, c.r, 2.3, MAT.glass, 'cylinder');
-      addCyl(g, [c.x, 2.72, 0], c.r + 0.08, c.r + 0.08, 0.16, MAT.steel, 'cylinder');
-      addCyl(g, [c.x, 0.48, 0], c.r + 0.08, c.r + 0.08, 0.16, MAT.steel, 'cylinder');
+      addCylinderBarrel(g, [c.x, 1.6, 0], 'cylinder', { radius: c.r, height: 2.3 });
       const piston = new THREE.Group();
       piston.position.set(c.x, 2.45, 0);
       g.add(piston);
@@ -3514,8 +3803,8 @@ function downloadHiroMarker(){const W=3,cw=360,ch=415,rows=Math.ceil(MK_ALL.leng
         active.visible = arShow;
         if (arShow) {
           active.position.copy(machineRoot.position);
-          active.scale.copy(machineRoot.scale);
           applyViewRotation(active);
+          applyZoom();
         }
       } else {
         // Studio: tampilkan scene topik (model 3D berbeda per marker/topik)
@@ -3570,6 +3859,8 @@ function downloadHiroMarker(){const W=3,cw=360,ch=415,rows=Math.ceil(MK_ALL.leng
     syncSceneVisibility();
     updateCaption();
     renderPartsPanel();
+    if (i === 4 && window.__flowScene) setFlowStep(state.flowStep, true);
+    renderFlowNav();
     if (state.viewMode) applyViewRotation(g);
   }
 
