@@ -121,6 +121,27 @@
     .no-scrollbar::-webkit-scrollbar { display: none; }
     .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
 
+    body.ar-clean #learning-sheet,
+    body.ar-clean #topic-card,
+    body.ar-clean #scene-parts-panel,
+    body.ar-clean #scene-caption { display: none !important; }
+    body.ar-clean #btn-lab,
+    body.ar-clean #btn-marker,
+    body.ar-clean #btn-sim-marker,
+    body.ar-clean #btn-upload-scan,
+    body.ar-clean #btn-download-marker,
+    body.ar-clean #ar-hint-card,
+    body.ar-clean #status-toast { display: none !important; }
+    body.ar-clean #ar-hud { top: calc(env(safe-area-inset-top) + 8px) !important; }
+    body.ar-clean #component-detail-panel, body.ar-clean #component-detail-card {
+      left: 10px !important; right: 10px !important; top: auto !important; bottom: calc(env(safe-area-inset-bottom) + 10px) !important;
+      width: auto !important; max-width: none !important; max-height: 42dvh !important; overflow-y: auto !important;
+      border-radius: 18px !important;
+    }
+    @media (min-width: 900px) {
+      body.ar-clean #component-detail-panel, body.ar-clean #component-detail-card { left: auto !important; right: 16px !important; width: min(360px, calc(100vw - 20px)) !important; bottom: 16px !important; top: auto !important; }
+    }
+
     .sheet-scroll {
       touch-action: pan-y;
       -webkit-overflow-scrolling: touch;
@@ -1885,7 +1906,8 @@
 
     domEl.addEventListener('pointerup', (e) => {
       const dist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
-      if (dist > 9 || !machineRoot.visible) return;
+      const activeScene = sceneCache[state.topicIndex];
+      if (dist > 9 || (!machineRoot.visible && !(activeScene && activeScene.visible))) return;
 
       const rect = domEl.getBoundingClientRect();
       pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
@@ -1903,37 +1925,90 @@
 
     function openComponentDetail(key) {
       state.selectedComp = key;
-      state.isDetailOpen = true;
+      const comp = COMPONENT_DATA[key];
+      const mediumData = comp[state.medium];
+      const pathway = (key === 'sensor' || key === 'controller') ? 'Jalur Informasi' : 'Jalur Energi';
 
-      if (window.innerWidth < 768) {
-        if (state.isSheetOpen) toggleMobileSheet(false);
-        document.getElementById('control-sheet').classList.add('hidden');
+      const title = document.getElementById('comp-title');
+      const func = document.getElementById('comp-func');
+      const input = document.getElementById('comp-input');
+      const output = document.getElementById('comp-output');
+      const fault = document.getElementById('comp-fault');
+      const badge = document.getElementById('comp-badge');
+      const pathEl = document.getElementById('comp-pathway');
+      const card = document.getElementById('component-detail-card');
+
+      if (title) { title.innerText = comp.name; title.style.color = comp.color; }
+      if (func) func.innerText = mediumData.fn;
+      if (input) input.innerText = mediumData.input;
+      if (output) output.innerText = mediumData.output;
+      if (fault) fault.innerText = mediumData.failure;
+      if (badge) { badge.textContent = comp.name; badge.style.borderColor = comp.color; badge.style.color = comp.color; badge.style.backgroundColor = comp.color + '22'; }
+      if (pathEl) {
+        pathEl.textContent = pathway;
+        const info = pathway === 'Jalur Informasi';
+        pathEl.className = 'text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded border ' + (info ? 'bg-amber-500/20 text-amber-300 border-amber-500/40' : 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40');
       }
 
-      const info = COMPONENT_DATA[key][state.medium];
-      document.getElementById('comp-badge').textContent = info.badge;
-      document.getElementById('comp-pathway').textContent = info.pathway;
-      document.getElementById('comp-title').textContent = info.title;
-      document.getElementById('comp-func').textContent = info.func;
-      document.getElementById('comp-input').textContent = info.input;
-      document.getElementById('comp-output').textContent = info.output;
-      document.getElementById('comp-fault').textContent = info.fault;
+      if (state.appMode === 'studio' && !state.isFrozen) {
+        const pos = getComponentWorldPos(key);
+        if (pos && typeof orbitState !== 'undefined') {
+          orbitState.target.copy(pos).add(new THREE.Vector3(0, 0.1, 0));
+          orbitState.spherical.radius = 6.5;
+          syncStudioCamera();
+        }
+      }
 
-      document.getElementById('component-detail-card').classList.remove('hidden');
+      highlightSelectedComponent();
+      state.isDetailOpen = true;
+      if (card) card.classList.remove('hidden');
 
-      Object.entries(componentGroups).forEach(([k, grp]) => {
-        grp.scale.setScalar(k === key ? 1.07 : 1.0);
-      });
+      const ctrl = document.getElementById('detail-quick-control');
+      if (ctrl) {
+        let html = '';
+        if (key === 'controller') {
+          html = '<label class="block text-[10px] font-bold text-slate-400 mb-1">Ubah Kp (respons kontroler)</label>' +
+            '<input type="range" min="0.2" max="3.5" step="0.1" value="' + (state.kpMul||1) + '" oninput="setKpUI(this.value);this.nextElementSibling.textContent=\'Kp ?\'+(+this.value).toFixed(1)" class="w-full">' +
+            '<div class="text-[10px] text-cyan-300 font-mono mt-1">Kp ?' + (+(state.kpMul||1)).toFixed(1) + '</div>' +
+            '<div class="flex gap-2 mt-2"><button onclick="setLoopMode(false)" class="flex-1 px-2 py-1.5 rounded-lg bg-amber-600/80 text-white text-[10px] font-bold">Open Loop</button>' +
+            '<button onclick="setLoopMode(true)" class="flex-1 px-2 py-1.5 rounded-lg bg-cyan-600/80 text-white text-[10px] font-bold">Closed Loop</button></div>';
+        } else if (key === 'sensor') {
+          html = '<label class="block text-[10px] font-bold text-slate-400 mb-1">Simulasi kondisi sensor</label>' +
+            '<div class="flex gap-2"><button onclick="setFaultMode(\'sensor\')" class="flex-1 px-2 py-1.5 rounded-lg bg-rose-600/80 text-white text-[10px] font-bold">Putus</button>' +
+            '<button onclick="setFaultMode(\'none\')" class="flex-1 px-2 py-1.5 rounded-lg bg-emerald-600/80 text-white text-[10px] font-bold">Normal</button></div>';
+        } else if (key === 'valve') {
+          html = '<label class="block text-[10px] font-bold text-slate-400 mb-1">Ubah mode kontrol</label>' +
+            '<div class="flex gap-2"><button onclick="setLoopMode(false)" class="flex-1 px-2 py-1.5 rounded-lg bg-amber-600/80 text-white text-[10px] font-bold">Open Loop</button>' +
+            '<button onclick="setLoopMode(true)" class="flex-1 px-2 py-1.5 rounded-lg bg-cyan-600/80 text-white text-[10px] font-bold">Closed Loop</button></div>';
+        } else if (key === 'power' || key === 'conditioning') {
+          html = '<label class="block text-[10px] font-bold text-slate-400 mb-1">Simulasi gangguan sumber</label>' +
+            '<div class="flex gap-2"><button onclick="setFaultMode(\'pressure\')" class="flex-1 px-2 py-1.5 rounded-lg bg-amber-600/80 text-white text-[10px] font-bold">Tekanan turun</button>' +
+            '<button onclick="setFaultMode(\'none\')" class="flex-1 px-2 py-1.5 rounded-lg bg-emerald-600/80 text-white text-[10px] font-bold">Normal</button></div>';
+        } else if (key === 'cylinder') {
+          html = '<label class="block text-[10px] font-bold text-slate-400 mb-1">Beban/target</label>' +
+            '<div class="flex gap-2"><button onclick="setFaultMode(\'load\')" class="flex-1 px-2 py-1.5 rounded-lg bg-rose-600/80 text-white text-[10px] font-bold">Tambah beban</button>' +
+            '<button onclick="setFaultMode(\'none\')" class="flex-1 px-2 py-1.5 rounded-lg bg-emerald-600/80 text-white text-[10px] font-bold">Normal</button></div>';
+        }
+        ctrl.innerHTML = html;
+        ctrl.style.display = html ? 'block' : 'none';
+      }
+
+      refreshLabels();
     }
 
     function closeComponentDetail(restoreSheet = true) {
       state.isDetailOpen = false;
       state.selectedComp = null;
-      document.getElementById('component-detail-card').classList.add('hidden');
-      if (restoreSheet) {
-        document.getElementById('control-sheet').classList.remove('hidden');
+      const card = document.getElementById('component-detail-card');
+      if (card) card.classList.add('hidden');
+      const ctrl = document.getElementById('detail-quick-control');
+      if (ctrl) { ctrl.innerHTML = ''; ctrl.style.display = 'none'; }
+      if (restoreSheet && state.appMode !== 'ar') {
+        const sheet = document.getElementById('learning-sheet');
+        if (sheet) sheet.style.display = '';
       }
-      Object.values(componentGroups).forEach(grp => grp.scale.setScalar(1.0));
+      try { Object.values(componentGroups || {}).forEach(grp => { if (grp && grp.scale) grp.scale.setScalar(1.0); }); } catch (e) {}
+      if (typeof refreshLabels === 'function') refreshLabels();
     }
 
     // =========================================================================
@@ -2336,7 +2411,7 @@
     function updateWebARTracking() {
       if (state.appMode !== 'ar') return;
 
-      if (!arSimulatedDetect && !state.isFrozen) {
+      if (!arSimulatedDetect) {
         let hit = null;
         if (arTestImageEl && arTestImageEl.complete && arTestImageEl.naturalWidth > 0) {
           hit = detectHiroMarkerOnSource(arTestImageEl, arTestImageEl.naturalWidth, arTestImageEl.naturalHeight);
@@ -2349,20 +2424,20 @@
           arPoseCurrent.missFrames = 0;
           mkVote(hit.id);
 
-          // Petakan koordinat pusat marker (0..1) & ukuran ke ruang 3D kamera
-          const ndcX = (hit.cx - 0.5) * 2;
-          const ndcY = -(hit.cy - 0.5) * 2;
-          const distZ = 8.5;
-          const vFovRad = THREE.MathUtils.degToRad(camera.fov);
-          const viewH = 2 * Math.tan(vFovRad * 0.5) * distZ;
-          const viewW = viewH * camera.aspect;
+          if (!state.isFrozen) {
+            const ndcX = (hit.cx - 0.5) * 2;
+            const ndcY = -(hit.cy - 0.5) * 2;
+            const distZ = 8.5;
+            const vFovRad = THREE.MathUtils.degToRad(camera.fov);
+            const viewH = 2 * Math.tan(vFovRad * 0.5) * distZ;
+            const viewW = viewH * camera.aspect;
 
-          arPoseTarget.pos.set(ndcX * (viewW * 0.5), ndcY * (viewH * 0.5) - 0.45, -distZ);
-          arPoseTarget.scale = THREE.MathUtils.clamp(hit.sizeNorm * 1.35, 0.25, 0.85);
-          arPoseTarget.rotZ = -hit.rot * (Math.PI * 0.5);
+            arPoseTarget.pos.set(ndcX * (viewW * 0.5), ndcY * (viewH * 0.5) - 0.45, -distZ);
+            arPoseTarget.scale = THREE.MathUtils.clamp(hit.sizeNorm * 1.35, 0.25, 0.85);
+            arPoseTarget.rotZ = -hit.rot * (Math.PI * 0.5);
+          }
         } else {
           arPoseCurrent.missFrames++;
-          // Toleransi 10 frame agar tidak berkedip saat cahaya berubah sesaat
           if (arPoseCurrent.missFrames > 10) {
             arPoseCurrent.visible = false;
           }
@@ -2572,7 +2647,7 @@ function showTopicList(){tpShow('HIRO • Rig Lengkap','Menu 8 Topik Modul','Mar
 function closeTopic(){$tp('topic-card').classList.add('hidden')}
 function setKpUI(v){$tp('slider-kp').value=v;setKp(v)}
 function mkVote(id){if(id===mkCand)mkN++;else{mkCand=id;mkN=1}if(mkN>=3&&id!==mkCur){mkCur=id;if(id<TOPICS.length){applyTopic(id);showToast(TOPICS[id].code+' terdeteksi: '+TOPICS[id].t,'📍')}else{showTopicList();showToast('Marker HIRO terdeteksi: Rig lengkap & menu 8 topik.','🏁')}}}
-function simMarker(i){closeMarkerModal();if(state.appMode!=='ar')setAppMode('ar',true);if(!arSimulatedDetect)toggleSimulatedMarker();i<TOPICS.length?applyTopic(i):showTopicList()}
+function simMarker(i){closeMarkerModal();if(state.appMode!=='ar')setAppMode('ar',true);if(!arSimulatedDetect)toggleSimulatedMarker();applyTopic(i)}
 function drawMk(cv,id){const m=MK_ALL[id].m,g=cv.getContext('2d'),s=cv.width,pad=Math.floor(s*0.043),box=s-pad*2,b=Math.floor(box*0.25),n=box-b*2,c=n/16;g.fillStyle='#fff';g.fillRect(0,0,s,s);g.fillStyle='#000';g.fillRect(pad,pad,box,box);g.fillStyle='#fff';g.fillRect(pad+b,pad+b,n,n);g.fillStyle='#000';for(let r=0;r<16;r++)for(let q=0;q<16;q++)if(m[r][q])g.fillRect(Math.floor(pad+b+q*c),Math.floor(pad+b+r*c),Math.ceil(c),Math.ceil(c))}
 function renderMarkerGrid(){const a=$tp('print-marker-area');a.className='bg-white p-3 rounded-2xl border-4 border-slate-300 mx-auto w-full';a.innerHTML='<div id="marker-grid" class="grid grid-cols-2 sm:grid-cols-3 gap-2.5">'+MK_ALL.map((m,i)=>{const isT=i<TOPICS.length;const label=isT?TOPICS[i].code+' · '+TOPICS[i].sub:'HIRO · Menu Rig Lengkap';const title=isT?TOPICS[i].t:'Semua Topik (M1-01 s.d. M3-01)';return `<div class="text-center text-slate-900 border border-dashed border-slate-300 rounded-xl p-2 bg-white flex flex-col items-center justify-between"><canvas id="mkc-${i}" width="220" height="220" class="block w-full max-w-[140px] mx-auto"></canvas><div class="mt-1"><div class="font-mono text-[10px] font-extrabold text-slate-900">${label}</div><div class="text-[10px] font-semibold text-slate-700 leading-tight mt-0.5">${title}</div></div><button onclick="simMarker(${i})" class="no-print mt-1.5 px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-[10px] font-extrabold">🎯 Simulasi</button></div>`}).join('')+'</div>';MK_ALL.forEach((m,i)=>drawMk($tp('mkc-'+i),i))}
 function renderHiroMarkerCanvas(){renderMarkerGrid()}
@@ -3099,7 +3174,13 @@ function downloadHiroMarker(){const W=3,cw=360,ch=415,rows=Math.ceil(MK_ALL.leng
   const builders = [buildOpenClosed, buildPneumatic, buildHydraulic, buildExploded, buildBlockDiagram, buildKpComparison, buildFaultStations, buildForceComparison, buildHiroHub];
 
   function getScene(i) {
-    if (!sceneCache[i]) sceneCache[i] = builders[i]();
+    if (!sceneCache[i]) {
+      const g = builders[i]();
+      g.visible = false;
+      g.traverse(o => { if (o.isMesh) { o.frustumCulled = false; } });
+      scene.add(g);
+      sceneCache[i] = g;
+    }
     return sceneCache[i];
   }
 
@@ -3114,18 +3195,27 @@ function downloadHiroMarker(){const W=3,cw=360,ch=415,rows=Math.ceil(MK_ALL.leng
   function syncSceneVisibility() {
     const active = sceneCache[state.topicIndex];
     Object.keys(sceneCache).forEach(k => { sceneCache[k].visible = false; });
-    machineRoot.visible = false;
-    const shouldShow = state.appMode === 'studio' || state.markerDetected || arSimulatedDetect || state.isFrozen;
+    const inAR = state.appMode === 'ar';
+    const arShow = inAR && (state.markerDetected || arSimulatedDetect || state.isFrozen);
     if (active) {
-      active.visible = shouldShow;
-      if (state.appMode === 'ar' && shouldShow && !state.isFrozen) {
-        active.position.copy(machineRoot.position);
-        active.scale.copy(machineRoot.scale);
-      } else if (state.appMode === 'studio') {
+      machineRoot.visible = false;
+      if (inAR) {
+        active.visible = arShow;
+        if (arShow) {
+          active.position.copy(machineRoot.position);
+          active.scale.copy(machineRoot.scale);
+          applyViewRotation(active);
+        }
+      } else {
+        // Studio: tampilkan scene topik (model 3D berbeda per marker/topik)
+        active.visible = true;
         active.position.set(0, 0, 0);
         active.scale.setScalar(1);
+        active.rotation.set(0, 0, 0);
       }
-      applyViewRotation(active);
+    } else {
+      // fallback aman: tampilkan rig asli jika scene belum siap
+      machineRoot.visible = inAR ? arShow : true;
     }
   }
 
@@ -3220,21 +3310,44 @@ function downloadHiroMarker(){const W=3,cw=360,ch=415,rows=Math.ceil(MK_ALL.leng
     if (g && g.visible && g.userData.animate && state.isPlaying) g.userData.animate(dt, state.clockTime);
   }
 
+  function setCompactAR(on) {
+    document.body.classList.toggle('ar-clean', !!on);
+    const sheet = document.getElementById('learning-sheet');
+    const card = document.getElementById('component-detail-card');
+    const scenePanel = document.getElementById('scene-parts-panel');
+    const cap = document.getElementById('scene-caption');
+    if (on) {
+      if (sheet) sheet.style.display = 'none';
+      if (scenePanel) scenePanel.classList.add('hidden');
+      if (cap) cap.style.display = 'none';
+      closeTopic();
+      if (!state.selectedComp && card) card.classList.add('hidden');
+    } else {
+      if (sheet) sheet.style.display = '';
+      if (cap) cap.style.display = '';
+      if (state.selectedComp && card) card.classList.remove('hidden');
+    }
+  }
+
   window.applyTopic = function (i) {
     if (i >= TOPICS.length) {
       activateScene(8);
       state.topicApplied = true;
-      showTopicList();
+      if (state.appMode !== 'ar') showTopicList();
       return;
     }
     baseApplyTopic(i);
     activateScene(i);
     state.topicApplied = true;
+    if (state.appMode === 'ar') {
+      closeTopic();
+      const panel = document.getElementById('scene-parts-panel');
+      if (panel) panel.classList.add('hidden');
+    }
     if (state.autoLockOnScan && state.appMode === 'ar' && !state.isFrozen && (state.markerDetected || arSimulatedDetect)) {
       setTimeout(function () {
         if (!state.isFrozen) {
           toggleFreeze3D();
-          showToast('Marker terdeteksi — model dikunci otomatis. Ketuk “Kunci 3D” untuk membuka.', '🔒');
         }
       }, 140);
     }
@@ -3242,6 +3355,7 @@ function downloadHiroMarker(){const W=3,cw=360,ch=415,rows=Math.ceil(MK_ALL.leng
 
   window.setAppMode = function (mode, skipCameraStart) {
     baseSetAppMode(mode, skipCameraStart);
+    setCompactAR(mode === 'ar');
     syncSceneVisibility();
   };
 
@@ -3320,18 +3434,32 @@ function downloadHiroMarker(){const W=3,cw=360,ch=415,rows=Math.ceil(MK_ALL.leng
   window.togglePartsPanel = togglePartsPanel;
   window.toggleAutoLock = toggleAutoLock;
 
-  window.addEventListener('load', function () {
-    renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    dirLight.castShadow = true;
-    dirLight.shadow.mapSize.set(1024, 1024);
-    floorPlane.receiveShadow = true;
-    addControls();
-    bindTopicCards();
-    window.applyTopic(0);
-    setCameraView('iso');
-    syncPlayButton();
-  });
+  function initFeatures() {
+    if (window.__featuresInitDone) return;
+    window.__featuresInitDone = true;
+    try {
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      dirLight.castShadow = true;
+      dirLight.shadow.mapSize.set(1024, 1024);
+      floorPlane.receiveShadow = true;
+    } catch(e) {}
+    try { addControls(); } catch(e) { console.warn('addControls', e); }
+    try { bindTopicCards(); } catch(e) { console.warn('bindTopicCards', e); }
+    try { window.applyTopic(0); } catch(e) { console.warn('applyTopic', e); machineRoot.visible = true; }
+    try { setCameraView('iso'); } catch(e) {}
+    try { syncPlayButton(); } catch(e) {}
+    try { syncSceneVisibility(); } catch(e) { machineRoot.visible = true; }
+    try { renderer.render(scene, camera); } catch(e) {}
+  }
+
+  if (document.readyState === 'complete') {
+    initFeatures();
+  } else {
+    window.addEventListener('load', initFeatures);
+  }
+  // extra safety: if load never fires as expected
+  setTimeout(function(){ if(!window.__featuresInitDone) initFeatures(); }, 1500);
 })();
   </script>
 </body>
