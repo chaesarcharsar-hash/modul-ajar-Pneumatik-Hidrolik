@@ -659,6 +659,10 @@
       faultMode: 'none',       // 'none' | 'load' | 'sensor' | 'pressure'
       clockTime: 0,
       kpMul: 1,
+      arZoom: 1,
+      explodedMode: false,
+      explodedKeys: [],
+      explodedIndex: 0,
       historyActual: new Array(90).fill(0),
       historySetpoint: new Array(90).fill(100)
     };
@@ -669,7 +673,7 @@
           badge: "Komponen 1 • Pneumatik",
           pathway: "⚡ Jalur Energi",
           title: "Kompresor Udara Bertekanan",
-          func: "Menghisap udara atmosfer dan memampatkannya ke dalam tangki penerima (receiver) untuk menyediakan energi pneumatik bertekanan kerja (sekitar 6 bar).",
+          func: "Mengubah energi listrik/mekanik menjadi aliran udara bertekanan; receiver menstabilkan suplai dan memisahkan kondensat sebelum udara dipakai (tekanan kerja sekitar 6 bar).",
           input: "Energi listrik motor penggerak dan udara bebas dari atmosfer.",
           output: "Udara bertekanan (energi fluida pneumatik) menuju Unit FRL.",
           fault: "Tekanan kerja turun drastis atau nol; silinder bergerak sangat lambat dan tidak mampu menekan benda kerja."
@@ -678,7 +682,7 @@
           badge: "Komponen 1 • Hidrolik",
           pathway: "⚡ Jalur Energi",
           title: "Pompa Hidrolik & Motor Penggerak",
-          func: "Mengalirkan fluida oli bertekanan tinggi ke dalam rangkaian tertutup untuk menghasilkan gaya dorong mekanik yang sangat besar dan kaku.",
+          func: "Prime mover menggerakkan pompa yang mensuplai aliran oli ke rangkaian; tekanan timbul karena tahanan beban, bukan diciptakan langsung oleh pompa (dibatasi relief valve).",
           input: "Energi mekanik putar dari motor listrik dan hisapan oli dari tangki reservoir.",
           output: "Aliran oli bertekanan tinggi (dibatasi relief valve agar aman) menuju katup kontrol proporsional.",
           fault: "Sistem kehilangan tekanan tinggi, timbul kavitasi, atau mesin penekan berhenti total."
@@ -689,7 +693,7 @@
           badge: "Komponen 2 • Pneumatik",
           pathway: "⚡ Jalur Energi",
           title: "Unit FRL (Filter, Regulator, Lubricator)",
-          func: "Menyaring uap air dan debu (Filter), menstabilkan tekanan kerja (Regulator), serta memberi kabut pelumas halus (Lubricator) agar katup dan silinder awet.",
+          func: "Filter membuang kondensat dan kotoran, regulator menjaga tekanan kerja tetap, lubricator menambah kabut oli terukur bila dibutuhkan agar katup dan silinder awet.",
           input: "Udara bertekanan mentah dari tangki kompresor.",
           output: "Udara bersih, kering, dan bertekanan stabil menuju katup proporsional.",
           fault: "Jika regulator drop atau filter tersumbat, tekanan menuju aktuator melemah sehingga piston gagal mencapai target 100 mm."
@@ -698,7 +702,7 @@
           badge: "Komponen 2 • Hidrolik",
           pathway: "⚡ Jalur Energi & Pengembalian",
           title: "Tangki Oli Hidrolik & Filter Balik",
-          func: "Menyimpan persediaan oli hidrolik, mendinginkan oli yang kembali dari silinder, mengendapkan kotoran, serta melepaskan gelembung udara.",
+          func: "Reservoir menyimpan oli, membantu pendinginan, pengendapan kotoran, dan pelepasan udara; filter menjaga kebersihan oli sebelum disuplai kembali ke pompa.",
           input: "Oli balik bertekanan rendah dari saluran buang (port T) katup proporsional.",
           output: "Oli bersih bersuhu stabil siap dihisap kembali oleh pompa hidrolik.",
           fault: "Oli terlalu panas (overheating) atau terkontaminasi sehingga viskositas turun dan merusak spool katup."
@@ -709,7 +713,7 @@
           badge: "Komponen 3 • Elemen Kendali Akhir",
           pathway: "⚡ Energi + 📡 Informasi",
           title: "Katup Proporsional 4/3 (Pneumatik)",
-          func: "Mengatur arah dan besar laju aliran udara secara kontinu (bertahap, bukan sekadar on/off) berdasarkan besar sinyal tegangan/arus dari kontroler.",
+          func: "Mengubah perintah listrik kontroler menjadi bukaan spool proporsional, sehingga arah dan laju aliran udara diatur bertahap (bukan sekadar on/off) untuk positioning loop tertutup.",
           input: "Udara bertekanan dari FRL dan sinyal listrik koreksi (u) dari kontroler.",
           output: "Aliran udara terukur ke ruang atas atau bawah silinder kerja ganda.",
           fault: "Jika spool katup macet akibat kotoran, aliran udara tertahan atau bocor sehingga posisi piston berosilasi atau berhenti."
@@ -718,7 +722,7 @@
           badge: "Komponen 3 • Elemen Kendali Akhir",
           pathway: "⚡ Energi + 📡 Informasi",
           title: "Katup Servo / Proporsional 4/3 (Hidrolik)",
-          func: "Mengatur bukaan celah aliran oli bertekanan secara presisi tinggi dan mengarahkan oli buangan kembali ke tangki sesuai sinyal kontroler.",
+          func: "Katup proporsional/servo mengatur bukaan celah aliran oli sesuai sinyal kontroler; relief valve membatasi tekanan maksimum dengan membelokkan lebihan oli ke tangki.",
           input: "Oli bertekanan dari pompa dan sinyal listrik koreksi (u) dari kontroler.",
           output: "Aliran oli terukur ke silinder hidrolik serta jalur balik (return) ke tangki.",
           fault: "Kebocoran internal spool menyebabkan piston merayap turun saat menahan beban berat."
@@ -749,7 +753,7 @@
           badge: "Komponen 5 • Umpan Balik",
           pathway: "📡 Jalur Informasi",
           title: "Sensor Posisi Linear (LVDT / Potensiometer)",
-          func: "Mendeteksi posisi aktual batang piston secara real-time di sepanjang langkah (0–120 mm) dan mengirimkannya sebagai sinyal umpan balik.",
+          func: "Sensor posisi linear non-kontak mengikuti gerak batang piston sepanjang langkah (0–120 mm) dan melaporkannya sebagai sinyal listrik umpan balik ke kontroler.",
           input: "Pergeseran mekanik batang piston penekan.",
           output: "Sinyal listrik umpan balik (0–10 V / 4–20 mA) menuju blok pembanding.",
           fault: "Jika kabel sinyal sensor terputus, kontroler membaca posisi = 0 mm (error besar terus-menerus) sehingga piston mendorong melewati target!"
@@ -758,7 +762,7 @@
           badge: "Komponen 5 • Umpan Balik",
           pathway: "📡 Jalur Informasi",
           title: "Sensor Posisi Linear (Magnetostrictive / LVDT)",
-          func: "Mengukur posisi aktual silinder hidrolik secara kontinu dan presisi untuk dibandingkan dengan nilai setpoint.",
+          func: "Sensor LVDT/magnetostriktif melacak posisi aktual batang silinder secara kontinu dan mengirim sinyal elektronik ke kontroler untuk loop umpan balik.",
           input: "Posisi aktual batang piston hidrolik.",
           output: "Sinyal umpan balik digital/analog menuju pembanding kontroler.",
           fault: "Pergeseran dudukan sensor menghasilkan pembacaan posisi palsu sehingga dimensi produk cacat."
@@ -784,6 +788,24 @@
           fault: "Kesalahan kalibrasi menyebabkan overshoot atau kegagalan sistem mengoreksi gangguan beban."
         }
       }
+    };
+
+    const COMPONENT_COLORS = {
+      power: '#22d3ee',
+      conditioning: '#38bdf8',
+      valve: '#a78bfa',
+      cylinder: '#f8fafc',
+      sensor: '#fbbf24',
+      controller: '#34d399'
+    };
+
+    const COMPONENT_LABELS = {
+      power: 'Sumber tenaga',
+      conditioning: 'Unit pengolah',
+      valve: 'Katup proporsional',
+      cylinder: 'Silinder / aktuator',
+      sensor: 'Sensor posisi',
+      controller: 'Pembanding & kontroler'
     };
 
     // =========================================================================
@@ -852,7 +874,7 @@
     });
 
     window.addEventListener('mousemove', (e) => {
-      if (!orbitState.isDragging || !orbitState.enabled || state.appMode !== 'studio') return;
+      if (!orbitState.isDragging || !orbitState.enabled || state.appMode !== 'studio' || state.explodedMode) return;
       const dx = e.clientX - orbitState.lastX;
       const dy = e.clientY - orbitState.lastY;
       orbitState.lastX = e.clientX;
@@ -889,7 +911,7 @@
     }, { passive: true });
 
     domEl.addEventListener('touchmove', (e) => {
-      if (!orbitState.enabled || state.appMode !== 'studio') return;
+      if (!orbitState.enabled || state.appMode !== 'studio' || state.explodedMode) return;
       if (e.touches.length === 1 && orbitState.isDragging) {
         const dx = e.touches[0].clientX - orbitState.lastX;
         const dy = e.touches[0].clientY - orbitState.lastY;
@@ -1841,6 +1863,7 @@
         orbitState.spherical.theta = orbitState.defaultTheta;
         syncStudioCamera();
       }
+      if (typeof window.applyZoom === 'function') window.applyZoom();
     }
 
     // =========================================================================
@@ -1909,6 +1932,12 @@
 
     domEl.addEventListener('pointerup', (e) => {
       if (window.__arDidRotate) return;
+      const swipeX = e.clientX - pointerDownPos.x;
+      const swipeY = e.clientY - pointerDownPos.y;
+      if (state.explodedMode && Math.abs(swipeX) > 60 && Math.abs(swipeX) > Math.abs(swipeY) * 1.4) {
+        window.exploreStep(swipeX < 0 ? 1 : -1);
+        return;
+      }
       const dist = Math.hypot(e.clientX - pointerDownPos.x, e.clientY - pointerDownPos.y);
       const activeScene = window.__sceneCache && window.__sceneCache[state.topicIndex];
       if (dist > 9 || (!machineRoot.visible && !(activeScene && activeScene.visible))) return;
@@ -1937,8 +1966,12 @@
     function openComponentDetail(key) {
       state.selectedComp = key;
       const comp = COMPONENT_DATA[key];
-      const mediumData = comp[state.medium];
-      const pathway = (key === 'sensor' || key === 'controller') ? 'Jalur Informasi' : 'Jalur Energi';
+      const mediumData = comp ? (comp[state.medium] || comp.pneumatic || comp.hydraulic) : null;
+      if (!mediumData) return;
+      const txt = v => (v === undefined || v === null || v === '') ? '-' : v;
+      const name = txt(mediumData.title || COMPONENT_LABELS[key] || key);
+      const color = COMPONENT_COLORS[key] || '#22d3ee';
+      const pathway = mediumData.pathway || ((key === 'sensor' || key === 'controller') ? 'Jalur Informasi' : 'Jalur Energi');
 
       const title = document.getElementById('comp-title');
       const func = document.getElementById('comp-func');
@@ -1949,15 +1982,15 @@
       const pathEl = document.getElementById('comp-pathway');
       const card = document.getElementById('component-detail-card');
 
-      if (title) { title.innerText = comp.name; title.style.color = comp.color; }
-      if (func) func.innerText = mediumData.fn;
-      if (input) input.innerText = mediumData.input;
-      if (output) output.innerText = mediumData.output;
-      if (fault) fault.innerText = mediumData.failure;
-      if (badge) { badge.textContent = comp.name; badge.style.borderColor = comp.color; badge.style.color = comp.color; badge.style.backgroundColor = comp.color + '22'; }
+      if (title) { title.innerText = name; title.style.color = color; }
+      if (func) func.innerText = txt(mediumData.func);
+      if (input) input.innerText = txt(mediumData.input);
+      if (output) output.innerText = txt(mediumData.output);
+      if (fault) fault.innerText = txt(mediumData.fault);
+      if (badge) { badge.textContent = txt(mediumData.badge || name); badge.style.borderColor = color; badge.style.color = color; badge.style.backgroundColor = color + '22'; }
       if (pathEl) {
         pathEl.textContent = pathway;
-        const info = pathway === 'Jalur Informasi';
+        const info = pathway.includes('Informasi');
         pathEl.className = 'text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded border ' + (info ? 'bg-amber-500/20 text-amber-300 border-amber-500/40' : 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40');
       }
 
@@ -1979,8 +2012,8 @@
         let html = '';
         if (key === 'controller') {
           html = '<label class="block text-[10px] font-bold text-slate-400 mb-1">Ubah Kp (respons kontroler)</label>' +
-            '<input type="range" min="0.2" max="3.5" step="0.1" value="' + (state.kpMul||1) + '" oninput="setKpUI(this.value);this.nextElementSibling.textContent=\'Kp ?\'+(+this.value).toFixed(1)" class="w-full">' +
-            '<div class="text-[10px] text-cyan-300 font-mono mt-1">Kp ?' + (+(state.kpMul||1)).toFixed(1) + '</div>' +
+            '<input type="range" min="0.2" max="3.5" step="0.1" value="' + (state.kpMul||1) + '" oninput="setKpUI(this.value);this.nextElementSibling.textContent=\'Kp ×\'+(+this.value).toFixed(1)" class="w-full">' +
+            '<div class="text-[10px] text-cyan-300 font-mono mt-1">Kp ×' + (+(state.kpMul||1)).toFixed(1) + '</div>' +
             '<div class="flex gap-2 mt-2"><button onclick="setLoopMode(false)" class="flex-1 px-2 py-1.5 rounded-lg bg-amber-600/80 text-white text-[10px] font-bold">Open Loop</button>' +
             '<button onclick="setLoopMode(true)" class="flex-1 px-2 py-1.5 rounded-lg bg-cyan-600/80 text-white text-[10px] font-bold">Closed Loop</button></div>';
         } else if (key === 'sensor') {
@@ -2169,6 +2202,7 @@
 
     function setLoopMode(closed) {
       state.isClosedLoop = closed;
+      if (typeof window.updateStatusOverlay === 'function') window.updateStatusOverlay();
       const btnC = document.getElementById('btn-loop-closed');
       const btnO = document.getElementById('btn-loop-open');
       const badge = document.getElementById('loop-status-badge');
@@ -2230,6 +2264,7 @@
 
     function setFaultMode(mode) {
       state.faultMode = mode;
+      if (typeof window.applyFaultVisual === 'function') window.applyFaultVisual(mode);
 
       ['none', 'load', 'sensor', 'pressure'].forEach(m => {
         const b = document.getElementById(`fault-${m}`);
@@ -2657,7 +2692,7 @@ function tpShow(badge,title,desc,acts){$tp('tp-badge').textContent=badge;$tp('tp
 function applyTopic(i){curTopic=i;const T=TOPICS[i];T.on();tpShow(T.code+' • '+T.sub,T.t,T.d,T.a)}
 function showTopicList(){tpShow('HIRO • Rig Lengkap','Menu 8 Topik Modul','Marker HIRO menampilkan rig lengkap dan akses cepat ke seluruh 8 marker topik modul (M1-01 s.d. M3-01), Kuis, serta Miskonsepsi.',TOPICS.map((t,i)=>[t.code+' · '+t.t,`applyTopic(${i})`]).concat([['📝 Kuis','openLab(3)'],['💡 Miskonsepsi','openLab(4)']]))}
 function closeTopic(){$tp('topic-card').classList.add('hidden')}
-function setKpUI(v){$tp('slider-kp').value=v;setKp(v)}
+function setKpUI(v){$tp('slider-kp').value=v;setKp(v);const q=document.querySelector('#detail-quick-control input[type=range]');if(q)q.value=v;const qd=document.querySelector('#detail-quick-control .font-mono');if(qd)qd.textContent='Kp ×'+(+v).toFixed(1)}
 function mkVote(id){if(id===mkCand)mkN++;else{mkCand=id;mkN=1}if(mkN>=3&&id!==mkCur){mkCur=id;if(id<TOPICS.length){applyTopic(id);showToast(TOPICS[id].code+' terdeteksi: '+TOPICS[id].t,'📍')}else{showTopicList();showToast('Marker HIRO terdeteksi: Rig lengkap & menu 8 topik.','🏁')}}}
 function simMarker(i){closeMarkerModal();if(state.appMode!=='ar')setAppMode('ar',true);if(!arSimulatedDetect)toggleSimulatedMarker();applyTopic(i)}
 function drawMk(cv,id){const m=MK_ALL[id].m,g=cv.getContext('2d'),s=cv.width,pad=Math.floor(s*0.043),box=s-pad*2,b=Math.floor(box*0.25),n=box-b*2,c=n/16;g.fillStyle='#fff';g.fillRect(0,0,s,s);g.fillStyle='#000';g.fillRect(pad,pad,box,box);g.fillStyle='#fff';g.fillRect(pad+b,pad+b,n,n);g.fillStyle='#000';for(let r=0;r<16;r++)for(let q=0;q<16;q++)if(m[r][q])g.fillRect(Math.floor(pad+b+q*c),Math.floor(pad+b+r*c),Math.ceil(c),Math.ceil(c))}
@@ -2780,6 +2815,191 @@ function downloadHiroMarker(){const W=3,cw=360,ch=415,rows=Math.ceil(MK_ALL.leng
     parent.add(sprite);
     return sprite;
   }
+
+  const EXPLODE_ORDER = ['power', 'conditioning', 'valve', 'cylinder', 'sensor', 'controller'];
+  let statusSprite = null;
+  const faultTints = [];
+
+  function labelForComponent(key) {
+    const meta = SCENE_META[state.topicIndex] || SCENE_META[0];
+    const pair = meta.parts.find(p => p[0] === key);
+    if (pair) return pair[1];
+    const data = COMPONENT_DATA[key];
+    if (data && data[state.medium]) return data[state.medium].title;
+    return COMPONENT_LABELS[key] || key;
+  }
+
+  function ensureStatusSprite() {
+    if (!statusSprite) statusSprite = addLabel(scene, '', [0, 5.45, 0], '#fb7185', 4.8);
+    return statusSprite;
+  }
+
+  function updateStatusOverlay() {
+    const sprite = ensureStatusSprite();
+    let text = '';
+    if (state.faultMode === 'sensor') text = 'SINYAL SENSOR PUTUS';
+    else if (state.faultMode === 'load') text = 'BEBAN DITAMBAHKAN';
+    else if (state.faultMode === 'pressure') text = 'TEKANAN SUMBER TURUN';
+    else if (!state.isClosedLoop) text = 'OPEN LOOP · TANPA UMPAN BALIK';
+    sprite.visible = !!text;
+    if (text && sprite.userData.setText) sprite.userData.setText(text);
+  }
+
+  function clearFaultTint() {
+    while (faultTints.length) {
+      const item = faultTints.pop();
+      if (item.mesh) item.mesh.material = item.original;
+      if (item.clone && item.clone !== item.original && item.clone.dispose) item.clone.dispose();
+    }
+  }
+
+  function applyFaultVisual(mode) {
+    clearFaultTint();
+    const keyMap = { sensor: ['sensor'], load: ['cylinder'], pressure: ['power', 'conditioning'] };
+    const keys = keyMap[mode];
+    const hex = mode === 'sensor' ? 0xef4444 : mode === 'load' ? 0xfb7185 : 0xf59e0b;
+    const roots = [sceneCache[state.topicIndex], machineRoot];
+    if (keys) roots.forEach(root => {
+      if (!root) return;
+      root.traverse(o => {
+        if (!o.isMesh || !o.userData.compKey || keys.indexOf(o.userData.compKey) < 0) return;
+        if (!o.material || Array.isArray(o.material) || !o.material.color) return;
+        const original = o.material;
+        const clone = original.clone();
+        clone.color.setHex(hex);
+        if (clone.emissive) { clone.emissive.setHex(hex); clone.emissiveIntensity = 0.32; }
+        o.material = clone;
+        faultTints.push({ mesh: o, original, clone });
+      });
+    });
+    updateStatusOverlay();
+  }
+
+  function refreshLabels() {
+    updateStatusOverlay();
+  }
+
+  function getComponentWorldPos(key) {
+    const root = sceneCache[state.topicIndex] || machineRoot;
+    let found = null;
+    if (root) root.traverse(o => { if (!found && o.isMesh && o.userData.compKey === key) found = o; });
+    return found ? found.getWorldPosition(new THREE.Vector3()) : null;
+  }
+
+  function applyZoom() {
+    const s = state.appMode === 'ar' ? THREE.MathUtils.clamp(state.arZoom || 1, 0.55, 2.2) : 1;
+    [sceneCache[state.topicIndex], machineRoot].forEach(g => { if (g && g.scale) g.scale.setScalar(s); });
+  }
+
+  function zoomBy(factor, silent) {
+    if (state.appMode === 'ar') {
+      state.arZoom = THREE.MathUtils.clamp((state.arZoom || 1) / factor, 0.55, 2.2);
+      applyZoom();
+    } else {
+      orbitState.spherical.radius = THREE.MathUtils.clamp(orbitState.spherical.radius * factor, 5.2, 22);
+      syncStudioCamera();
+    }
+    if (!silent) showToast(factor < 1 ? 'Perbesar model.' : 'Perkecil model.', 'i');
+  }
+
+  function keysInScene(root) {
+    const keys = [];
+    if (!root) return keys;
+    root.traverse(o => { if (o.isMesh && o.userData.compKey && keys.indexOf(o.userData.compKey) < 0) keys.push(o.userData.compKey); });
+    keys.sort((a, b) => EXPLODE_ORDER.indexOf(a) - EXPLODE_ORDER.indexOf(b));
+    return keys;
+  }
+
+  function applyExplodeOffsets(on) {
+    const root = sceneCache[state.topicIndex];
+    if (!root) return;
+    root.traverse(o => {
+      if (!o.isMesh || !o.userData.compKey) return;
+      if (!o.userData.explodeBase) o.userData.explodeBase = o.position.clone();
+      if (!on) {
+        o.position.copy(o.userData.explodeBase);
+        return;
+      }
+      const keys = state.explodedKeys.length ? state.explodedKeys : keysInScene(root);
+      const idx = Math.max(0, keys.indexOf(o.userData.compKey));
+      const span = Math.max(1, keys.length - 1);
+      const offset = new THREE.Vector3((idx - span / 2) * 1.75, (idx % 2) * 0.85 - 0.1, idx % 2 ? -0.9 : 0.9);
+      o.position.copy(o.userData.explodeBase).add(offset);
+    });
+  }
+
+  function renderExploreNav() {
+    let nav = document.getElementById('component-explore-nav');
+    if (!nav) {
+      nav = document.createElement('div');
+      nav.id = 'component-explore-nav';
+      nav.className = 'hidden fixed bottom-20 left-1/2 -translate-x-1/2 z-[70] w-[min(94vw,620px)] rounded-2xl border border-cyan-400/50 bg-slate-950/95 p-3 shadow-2xl backdrop-blur';
+      document.body.appendChild(nav);
+    }
+    if (!state.explodedMode || !state.explodedKeys.length) {
+      nav.classList.add('hidden');
+      return;
+    }
+    nav.classList.remove('hidden');
+    const keys = state.explodedKeys;
+    const key = keys[state.explodedIndex];
+    const chips = keys.map(k => '<button onclick="exploreSelect(\'' + k + '\')" class="px-2 py-1 rounded-lg text-[10px] font-bold ' + (k === key ? 'bg-cyan-500 text-slate-950' : 'bg-slate-800 hover:bg-slate-700 text-slate-300') + '">' + labelForComponent(k) + '</button>').join('');
+    nav.innerHTML = '<div class="flex items-center justify-between gap-2 mb-2">' +
+      '<div class="text-[11px] font-extrabold text-cyan-200">Komponen ' + (state.explodedIndex + 1) + '/' + keys.length + ' · ' + labelForComponent(key) + '</div>' +
+      '<button onclick="setExploded(false)" class="px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10px] font-bold">Selesai</button></div>' +
+      '<div class="flex gap-2"><button onclick="exploreStep(-1)" class="flex-1 px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-bold">Sebelumnya</button>' +
+      '<button onclick="openComponentDetail(\'' + key + '\')" class="flex-1 px-2 py-1.5 rounded-lg bg-cyan-600 text-white text-[11px] font-bold">Buka detail</button>' +
+      '<button onclick="exploreStep(1)" class="flex-1 px-2 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-bold">Berikutnya</button></div>' +
+      '<div class="flex flex-wrap gap-1 mt-2">' + chips + '</div>';
+  }
+
+  function exploreStep(delta) {
+    if (!state.explodedKeys.length) return;
+    const n = state.explodedKeys.length;
+    state.explodedIndex = (state.explodedIndex + delta + n) % n;
+    const key = state.explodedKeys[state.explodedIndex];
+    openComponentDetail(key);
+    renderExploreNav();
+  }
+
+  function exploreSelect(key) {
+    const idx = state.explodedKeys.indexOf(key);
+    if (idx < 0) return;
+    state.explodedIndex = idx;
+    openComponentDetail(key);
+    renderExploreNav();
+  }
+
+  function setExploded(on) {
+    state.explodedMode = !!on;
+    if (state.explodedMode) {
+      state.explodedKeys = keysInScene(sceneCache[state.topicIndex]);
+      state.explodedIndex = 0;
+      applyExplodeOffsets(true);
+      if (state.explodedKeys.length) openComponentDetail(state.explodedKeys[0]);
+      showToast('Komponen dipisahkan. Geser atau pilih komponen untuk membahasnya.', 'i');
+    } else {
+      applyExplodeOffsets(false);
+      state.explodedKeys = [];
+      state.explodedIndex = 0;
+      const nav = document.getElementById('component-explore-nav');
+      if (nav) nav.classList.add('hidden');
+      showToast('Komponen kembali ke rangkaian.', 'i');
+    }
+    renderExploreNav();
+  }
+
+  window.applyFaultVisual = applyFaultVisual;
+  window.__faultTints = faultTints;
+  Object.defineProperty(window, '__statusSprite', { get: () => statusSprite });
+  window.updateStatusOverlay = updateStatusOverlay;
+  window.refreshLabels = refreshLabels;
+  window.getComponentWorldPos = getComponentWorldPos;
+  window.applyZoom = applyZoom;
+  window.zoomBy = zoomBy;
+  window.setExploded = setExploded;
+  window.exploreStep = exploreStep;
+  window.exploreSelect = exploreSelect;
 
   function addArrow(parent, from, to, color, headLength) {
     const a = new THREE.Vector3(from[0], from[1], from[2]);
@@ -3078,19 +3298,24 @@ function downloadHiroMarker(){const W=3,cw=360,ch=415,rows=Math.ceil(MK_ALL.leng
       addBox(g, [s.x, 0.42, 0], [0.75, 0.5, 0.6], new THREE.MeshStandardMaterial({ color: 0x3b82f6, metalness: 0.3, roughness: 0.45 }), 'power');
       addCyl(g, [s.x - 0.85, 1.15, 0], 0.17, 0.17, 0.42, MAT.blue, 'valve', [0, 0, Math.PI / 2]);
       addBox(g, [s.x + 0.82, 1.6, 0], [0.18, 0.72, 0.18], MAT.amber, 'sensor');
-      addLabel(g, s.kp, [s.x, 4.0, 0], '#' + s.color.toString(16).padStart(6, '0'), 2.0);
+      const label = addLabel(g, s.kp, [s.x, 4.0, 0], '#' + s.color.toString(16).padStart(6, '0'), 2.0);
       const info = addLabel(g, 'e = 100 mm', [s.x, 1.25, 0], '#fde68a', 2.0);
-      stations.push({ piston, info, speed: s.speed, oscillate: s.oscillate });
+      stations.push({ piston, info, label, speed: s.speed, oscillate: s.oscillate, idx: stations.length, phase: 0 });
     });
     addLabel(g, 'Target 100 mm · bandingkan kecepatan, overshoot, osilasi', [0, 4.75, 0], '#e2e8f0', 5.0);
+    window.__kpStations = stations;
 
     g.userData.animate = (dt, t) => {
       stations.forEach(s => {
-        let norm = 1 - Math.exp(-t * s.speed);
-        if (s.oscillate) norm = 1 - Math.exp(-t * 2.2) * Math.cos(t * 5.2);
+        const scale = s.idx === 1 ? THREE.MathUtils.clamp(state.kpMul || 1, 0.2, 3.5) : 1;
+        const oscillate = s.idx === 1 ? (state.kpMul || 1) > 2 : s.oscillate;
+        s.phase += dt * s.speed * scale;
+        let norm = 1 - Math.exp(-s.phase);
+        if (oscillate) norm = 1 - Math.exp(-s.phase) * Math.cos(s.phase * 2.4);
         norm = THREE.MathUtils.clamp(norm, -0.15, 1.15);
         s.piston.position.y = 2.8 - norm * 1.0;
         s.info.userData.setText('e = ' + ((1 - norm) * 100).toFixed(0) + ' mm');
+        if (s.idx === 1 && s.label) s.label.userData.setText('Kp ×' + (state.kpMul || 1).toFixed(1));
       });
     };
     return g;
@@ -3330,9 +3555,18 @@ function downloadHiroMarker(){const W=3,cw=360,ch=415,rows=Math.ceil(MK_ALL.leng
   }
 
   function activateScene(i) {
+    if (state.explodedMode) applyExplodeOffsets(false);
     state.topicIndex = i;
     clearComponentHighlight();
     const g = getScene(i);
+    if (state.explodedMode) {
+      state.explodedKeys = keysInScene(g);
+      state.explodedIndex = 0;
+      applyExplodeOffsets(true);
+      renderExploreNav();
+    }
+    applyFaultVisual(state.faultMode);
+    applyZoom();
     syncSceneVisibility();
     updateCaption();
     renderPartsPanel();
@@ -3493,32 +3727,59 @@ function downloadHiroMarker(){const W=3,cw=360,ch=415,rows=Math.ceil(MK_ALL.leng
   };
 
   function bindARRotation() {
+    const pointers = new Map();
     let drag = null;
+    let pinchDist = 0;
+    const distance = () => {
+      const pts = [...pointers.values()];
+      return pts.length >= 2 ? Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y) : 0;
+    };
     domEl.addEventListener('pointerdown', e => {
       if (state.appMode !== 'ar') return;
-      drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       try { domEl.setPointerCapture(e.pointerId); } catch (e2) {}
+      if (pointers.size === 1) drag = { id: e.pointerId, x: e.clientX, y: e.clientY };
+      else { drag = null; pinchDist = distance(); }
     });
     window.addEventListener('pointermove', e => {
-      if (!drag || state.appMode !== 'ar' || e.pointerId !== drag.id) return;
+      if (state.appMode !== 'ar' || !pointers.has(e.pointerId)) return;
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pointers.size >= 2) {
+        const dist = distance();
+        if (pinchDist && dist) {
+          window.__arDidRotate = true;
+          zoomBy(pinchDist / dist, true);
+        }
+        pinchDist = dist;
+        return;
+      }
+      if (state.explodedMode) return;
+      if (!drag || e.pointerId !== drag.id) return;
       const dx = e.clientX - drag.x;
       const dy = e.clientY - drag.y;
       if (Math.abs(dx) + Math.abs(dy) > 3) window.__arDidRotate = true;
       drag.x = e.clientX;
       drag.y = e.clientY;
-      state.spinYaw -= dx * 0.008;
-      state.spinPitch = THREE.MathUtils.clamp(state.spinPitch - dy * 0.006, -Math.PI * 0.48, Math.PI * 0.48);
+      state.spinYaw += dx * 0.008;
+      state.spinPitch = THREE.MathUtils.clamp(state.spinPitch + dy * 0.006, -Math.PI * 0.48, Math.PI * 0.48);
       const active = sceneCache[state.topicIndex];
       if (active) applyViewRotation(active);
     });
-    window.addEventListener('pointerup', e => {
-      if (drag && e.pointerId === drag.id) drag = null;
-      window.__arDidRotate = false;
-    });
-    window.addEventListener('pointercancel', () => {
-      drag = null;
-      window.__arDidRotate = false;
-    });
+    const endPointer = e => {
+      if (!pointers.has(e.pointerId)) return;
+      pointers.delete(e.pointerId);
+      if (pointers.size === 1) {
+        const rest = [...pointers.entries()][0];
+        drag = { id: rest[0], x: rest[1].x, y: rest[1].y };
+        pinchDist = 0;
+      } else if (!pointers.size) {
+        drag = null;
+        pinchDist = 0;
+        window.__arDidRotate = false;
+      }
+    };
+    window.addEventListener('pointerup', endPointer);
+    window.addEventListener('pointercancel', endPointer);
   }
 
   function addControls() {
@@ -3541,6 +3802,9 @@ function downloadHiroMarker(){const W=3,cw=360,ch=415,rows=Math.ceil(MK_ALL.leng
     make('btn-parts', '<span>🔍</span><span>Fungsi</span>', function () { togglePartsPanel(); });
     make('btn-autolock', '<span>🔒</span><span>Auto-Kunci ON</span>', function () { toggleAutoLock(); }).className = 'px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-extrabold whitespace-nowrap bg-amber-500 text-slate-950 shadow flex items-center gap-1';
     make('btn-spin', '<span>Putar 360</span>', function () { toggleSpin(); }).className = 'px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-extrabold whitespace-nowrap bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600/70 flex items-center gap-1';
+    make('btn-zoom-in', '<span>Zoom +</span>', function () { zoomBy(0.82); });
+    make('btn-zoom-out', '<span>Zoom -</span>', function () { zoomBy(1.22); });
+    make('btn-explode', '<span>Pisahkan</span>', function () { setExploded(!state.explodedMode); });
 
     const cap = document.createElement('div');
     cap.id = 'scene-caption';
@@ -3628,6 +3892,8 @@ function downloadHiroMarker(){const W=3,cw=360,ch=415,rows=Math.ceil(MK_ALL.leng
     try { bindTopicCards(); } catch(e) { console.warn('bindTopicCards', e); }
     try { bindARRotation(); } catch(e) { console.warn('bindARRotation', e); }
     try { window.applyTopic(0); } catch(e) { console.warn('applyTopic', e); machineRoot.visible = true; }
+    try { updateStatusOverlay(); } catch(e) {}
+    try { applyZoom(); } catch(e) {}
     try { setCameraView('iso'); } catch(e) {}
     try { syncPlayButton(); } catch(e) {}
     try { syncSceneVisibility(); } catch(e) { machineRoot.visible = true; }
