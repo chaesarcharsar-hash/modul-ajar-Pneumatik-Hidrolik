@@ -678,6 +678,19 @@
       historyTime: new Array(90).fill(0)
     };
 
+    function visualDrive() {
+      const sp = THREE.MathUtils.clamp(state.setpoint / 120, 0, 1);
+      const pv = THREE.MathUtils.clamp(state.actualPos / 120, 0, 1);
+      const valve = Math.abs(state.valveOpening);
+      const supply = state.faultMode === 'pressure' ? 0.34 : state.faultMode === 'leak' ? 0.55 : 1;
+      const bore = THREE.MathUtils.clamp(state.labDiameter / 50, 0.35, 2.4);
+      const demand = THREE.MathUtils.clamp(state.labForce / 20, 0.4, 2.2);
+      const measured = state.isClosedLoop && state.faultMode !== 'sensor' && state.labCurrent >= 4 ? state.actualPos : 0;
+      const error = state.setpoint - measured;
+      const drive = Math.max(0.04, valve * supply * bore / demand);
+      return { sp, pv, valve, supply, bore, demand, error, drive };
+    }
+
     const COMPONENT_DATA = {
       power: {
         pneumatic: {
@@ -2305,6 +2318,13 @@
 
     function setFaultMode(mode) {
       state.faultMode = mode;
+      if (mode !== 'sensor' && state.labCurrent < 4) {
+        state.labCurrent = 12;
+        const ma = document.getElementById('lg-ma');
+        if (ma) ma.value = 12;
+        const mv = document.getElementById('lg-mv');
+        if (mv) mv.textContent = '12';
+      }
       if (typeof window.applyFaultVisual === 'function') window.applyFaultVisual(mode);
 
       ['none', 'load', 'sensor', 'pressure', 'leak'].forEach(m => {
@@ -2374,6 +2394,7 @@
       const maxForce = (isPneu ? 195 : 345) * supplyFactor * diameterFactor / demandFactor;
       const damping = isPneu ? 1.85 : 5.9;
       const loadResistance = state.faultMode === 'load' ? 90 : 22;
+      extraLoadMesh.scale.setScalar(THREE.MathUtils.clamp(0.72 + state.labForce / 20 * 0.28, 0.72, 1.42));
 
       const driveForce = state.valveOpening * maxForce;
       const netForce = driveForce - loadResistance - (state.velocity * damping);
@@ -2481,7 +2502,7 @@
       ctxChart.setTransform(dpr, 0, 0, dpr, 0, 0);
       drawResponseChart(rect.width, rect.height);
       const legend = document.getElementById('chart-legend');
-      if (legend) legend.textContent = '--- SP ' + state.setpoint.toFixed(0) + ' | — ' + state.actualPos.toFixed(1) + ' mm | ' + state.clockTime.toFixed(1) + ' s';
+      if (legend) legend.textContent = '--- SP ' + state.setpoint.toFixed(0) + ' | — ' + state.actualPos.toFixed(1) + ' mm | ' + state.clockTime.toFixed(1) + ' s | ' + (state.medium === 'hydraulic' ? 'oli' : 'udara') + ' · Kp ×' + state.kpMul.toFixed(1) + ' · ' + state.faultMode;
     }
 
     function animateParticles(dt) {
@@ -2627,7 +2648,7 @@
       camera.aspect = window.innerWidth / window.innerHeight;
       camera.updateProjectionMatrix();
       renderer.setSize(window.innerWidth, window.innerHeight);
-      Object.keys(sceneFitCache).forEach(k => delete sceneFitCache[k]);
+      try { Object.keys(sceneFitCache).forEach(k => delete sceneFitCache[k]); } catch (err) {}
       if (state.appMode === 'ar') applyZoom();
       if (state.appMode === 'studio') syncStudioCamera();
       renderChartNow();
@@ -2679,7 +2700,7 @@ const lbST=['Amankan sistem: matikan sumber tekanan, buang tekanan sisa','Catat 
 function labGangguan(){lbN=0;lbSO=[0,1,2,3,4,5].sort(()=>Math.random()-.5);LB.innerHTML=`<div class="${CD}"><h3 class="${H3}text-rose-300">A. Sensor 4–20 mA (langkah 200 mm, SP 100 mm)</h3><label class="text-xs text-slate-300">Arus sensor: <b id="lg-mv" class="font-mono text-white">12</b> mA<input id="lg-ma" type="range" min="0" max="20" step="0.5" value="12" class="w-full accent-rose-400" oninput="lgMa()"></label><p id="lg-o" class="text-xs mt-2 leading-relaxed"></p></div>
 <div class="${CD}"><h3 class="${H3}text-amber-300">B. Urutkan langkah analisis gangguan</h3><div id="lb-st" class="flex flex-col gap-1.5"></div><ol id="lb-ord" class="list-decimal pl-5 text-xs text-emerald-300 mt-2 space-y-1"></ol><p id="lb-m6" class="text-xs font-bold text-amber-300 mt-1"></p></div>
 <div class="${CD}"><h3 class="${H3}text-cyan-300">C. Gejala dan dugaan penyebab</h3><select id="lb-gj" class="w-full bg-slate-800 border border-slate-600 text-slate-100 rounded-xl p-2 text-xs" onchange="lbGj()">${Object.keys(lbG).map(k=>`<option>${k}</option>`).join('')}</select><p id="lb-gjo" class="text-xs text-slate-200 mt-2 leading-relaxed"></p></div>`;lgMa();lbStR();lbGj()}
-function lgMa(){const m=+document.getElementById('lg-ma').value;state.labCurrent=m;const p=(m-4)/16*200;document.getElementById('lg-mv').textContent=m;document.getElementById('lg-o').innerHTML=m<4?`<span class="text-rose-300 font-bold">Di bawah 4 mA: sensor atau kabel putus. Hentikan katup! Tanpa pengaman, kontroler membaca 0 mm, error 100 mm, u = 5 V, dan silinder didorong sampai ujung langkah.</span>`:`Posisi terbaca ${lbF(p)} mm · error ${lbF(100-p)} mm · u = ${lbF(.05*(100-p),2)} V`}
+function lgMa(){const m=+document.getElementById('lg-ma').value;state.labCurrent=m;const p=(m-4)/16*200;document.getElementById('lg-mv').textContent=m;document.getElementById('lg-o').innerHTML=m<4?`<span class="text-rose-300 font-bold">Di bawah 4 mA: sensor atau kabel putus. Hentikan katup! Tanpa pengaman, kontroler membaca 0 mm, error 100 mm, u = 5 V, dan silinder didorong sampai ujung langkah.</span>`:`Posisi terbaca ${lbF(p)} mm · error ${lbF(100-p)} mm · u = ${lbF(.05*(100-p),2)} V`;renderChartNow()}
 function lbStR(){document.getElementById('lb-st').innerHTML=lbSO.filter(i=>i>=lbN).map(i=>`<button class="${BT} text-left" onclick="lbStC(${i})">${lbST[i]}</button>`).join('')}
 function lbStC(i){if(i==lbN){document.getElementById('lb-ord').innerHTML+=`<li>${lbST[i]}</li>`;lbN++;document.getElementById('lb-m6').textContent=lbN==6?'Urutan benar. Keselamatan selalu langkah pertama.':'';lbStR()}else document.getElementById('lb-m6').textContent='Belum. Apa yang harus dilakukan lebih dulu?'}
 function lbGj(){const g=lbG[document.getElementById('lb-gj').value];document.getElementById('lb-gjo').innerHTML=`<b>Dugaan:</b> ${g[0]}.<br><b>Cara memeriksa:</b> ${g[1]}. Amankan sistem lebih dulu. Uji di 3D lewat Materi 2 › Simulasi Gangguan.`}
@@ -2880,9 +2901,10 @@ function downloadHiroMarker(){const W=3,cw=360,ch=415,rows=Math.ceil(MK_ALL.leng
     const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true, depthTest: false }));
     sprite.position.set(pos[0], pos[1], pos[2]);
     sprite.scale.set(width || 3.1, (width || 3.1) * 0.25, 1);
-    const draw = (txt, accent) => {
-      const ink = accent || color || '#67e8f9';
-      ctx.clearRect(0, 0, 640, 160);
+      const draw = (txt, accent) => {
+        const ink = accent || color || '#67e8f9';
+        sprite.userData.text = txt;
+        ctx.clearRect(0, 0, 640, 160);
       ctx.fillStyle = 'rgba(2,6,23,0.86)';
       ctx.fillRect(0, 18, 640, 124);
       ctx.strokeStyle = ink;
@@ -3548,19 +3570,23 @@ function downloadHiroMarker(){const W=3,cw=360,ch=415,rows=Math.ceil(MK_ALL.leng
     });
 
     g.userData.animate = (dt, t) => {
-      const targetNorm = THREE.MathUtils.clamp(state.setpoint / 120, 0.1, 1);
-      const openCmd = 0.75;
-      const openLoad = state.faultMode === 'load' ? 0.35 : 0;
-      store.openPiston.position.x = -3.05 + (openCmd - openLoad) * 0.95;
-      const pvNorm = THREE.MathUtils.clamp(state.actualPos / 120, 0, 1);
-      store.closedPiston.position.x = 3.55 + pvNorm * 0.95;
-      store.load.visible = state.faultMode === 'load';
+      const v = visualDrive();
+      const openCmd = 0.75 * v.supply;
+      const openLoad = state.faultMode === 'load' ? 0.35 + (v.demand - 1) * 0.08 : 0;
+      store.openPiston.position.x = -3.05 + Math.max(0.08, openCmd - openLoad) * 0.95;
+      store.closedPiston.position.x = 3.55 + v.pv * 0.95;
+      const pistonScale = THREE.MathUtils.clamp(v.bore, 0.7, 1.5);
+      store.openPiston.scale.set(1, pistonScale, pistonScale);
+      store.closedPiston.scale.set(1, pistonScale, pistonScale);
+      store.load.visible = state.faultMode === 'load' || v.demand > 1.15;
+      store.load.scale.setScalar(THREE.MathUtils.clamp(0.6 + v.demand * 0.4, 0.7, 1.5));
       if (store.statusOpen && store.statusOpen.userData.setText) {
-        store.statusOpen.userData.setText(state.faultMode === 'load' ? 'beban naik → posisi meleset' : (state.isClosedLoop ? 'tanpa sensor (open loop)' : 'perintah tetap'));
+        const detail = state.faultMode === 'load' ? 'beban naik → posisi meleset' : state.faultMode === 'pressure' ? 'suplai turun → dorongan lemah' : state.faultMode === 'leak' ? 'kebocoran → aliran berkurang' : (state.isClosedLoop ? 'tanpa sensor (open loop)' : 'perintah tetap');
+        store.statusOpen.userData.setText(detail + ' · SP ' + state.setpoint.toFixed(0) + ' mm');
       }
       if (store.statusClosed && store.statusClosed.userData.setText) {
-        const err = (state.setpoint - state.actualPos).toFixed(0);
-        store.statusClosed.userData.setText('PV ' + state.actualPos.toFixed(0) + ' mm · e ' + err + ' mm');
+        const measured = state.isClosedLoop && state.faultMode !== 'sensor' ? state.actualPos : 0;
+        store.statusClosed.userData.setText('PV ' + measured.toFixed(0) + ' mm · e ' + v.error.toFixed(0) + ' mm · u ' + Math.abs(state.valveOpening * 100).toFixed(0) + '%');
       }
     };
     return g;
@@ -3579,6 +3605,7 @@ function downloadHiroMarker(){const W=3,cw=360,ch=415,rows=Math.ceil(MK_ALL.leng
     addLabel(g, 'FRL · filter–regulator–lubricator', [-2.6, 2.25, 0], '#bae6fd', 3.8);
 
     addValveAssembly(g, [-0.9, 0.75, 0], 'valve', 0xcbd5e1);
+    const spoolMarkP = addBox(g, [-0.9, 0.75, 0.36], [0.24, 0.08, 0.08], MAT.cyan, 'valve');
     addLabel(g, 'Katup proporsional 4/3', [-0.9, 1.7, 0], '#e2e8f0', 2.9);
     addControllerPanel(g, [-3.35, 2.85, 0], 'controller', 0x22d3ee);
     addSensorBar(g, [3.1, 2.55, 0], 'sensor', 0.7);
@@ -3592,7 +3619,7 @@ function downloadHiroMarker(){const W=3,cw=360,ch=415,rows=Math.ceil(MK_ALL.leng
     addCyl(piston, [0, -0.78, 0], 0.1, 0.1, 1.45, MAT.steel, 'cylinder');
     addBox(piston, [0, -1.5, 0], [0.7, 0.18, 0.55], MAT.cyan, 'cylinder');
     addBox(g, [2.2, 0.35, 0], [1.0, 0.5, 0.7], new THREE.MeshStandardMaterial({ color: 0x3b82f6, metalness: 0.3, roughness: 0.45 }));
-    addBox(g, [3.6, 0.45, 0], [0.45, 0.35, 0.45], MAT.red);
+    const loadBlockP = addBox(g, [3.6, 0.45, 0], [0.45, 0.35, 0.45], MAT.red);
     addLabel(g, 'Silinder + beban', [2.2, 3.05, 0], '#e2e8f0', 2.5);
 
     const c1 = addTube(g, [[-3.16, 1.05, 0], [-3.32, 1.15, 0]], 0.075, MAT.cyan).curve;
@@ -3603,10 +3630,15 @@ function downloadHiroMarker(){const W=3,cw=360,ch=415,rows=Math.ceil(MK_ALL.leng
     const particles = addParticleSet(g, [c1, c2, c3, c4], 0x67e8f9, 4, 0.075);
 
     g.userData.animate = (dt, t) => {
-      fan.rotation.x += dt * 3.4;
-      piston.position.y = 2.5 - (0.5 + 0.5 * Math.sin(t * 1.35)) * 0.85;
+      const v = visualDrive();
+      fan.rotation.x += dt * 3.4 * v.supply * (0.35 + v.valve * 1.2);
+      spoolMarkP.position.x = -0.9 + state.valveOpening * 0.22;
+      piston.position.y = 2.5 - v.pv * 0.75 * (0.8 + 0.2 * v.supply);
+      const pistonScale = THREE.MathUtils.clamp(v.bore, 0.72, 1.45);
+      piston.scale.set(1, pistonScale, pistonScale);
+      loadBlockP.scale.setScalar(THREE.MathUtils.clamp(0.7 + v.demand * 0.3, 0.7, 1.42));
       particles.forEach(p => {
-        p.t = (p.t + dt * (0.18 + 0.4 * Math.abs(Math.sin(t)))) % 1;
+        p.t = (p.t + dt * (0.08 + v.valve * 0.62) * v.supply) % 1;
         p.mesh.position.copy(p.curve.getPointAt(p.t));
       });
     };
@@ -3627,6 +3659,7 @@ function downloadHiroMarker(){const W=3,cw=360,ch=415,rows=Math.ceil(MK_ALL.leng
     addLabel(g, 'Relief valve · batas aman', [-1.85, 2.2, 0], '#fca5a5', 3.1);
 
     addValveAssembly(g, [-0.55, 0.75, 0], 'valve', 0xd6d3ce);
+    const spoolMarkH = addBox(g, [-0.55, 0.75, 0.36], [0.24, 0.08, 0.08], MAT.amber, 'valve');
     addControllerPanel(g, [0.95, 2.85, 0], 'controller', 0xfacc15);
     addSensorBar(g, [3.1, 2.6, 0], 'sensor', 0.7);
     addDashed(g, [[3.1, 2.6, 0], [3.1, 3.35, 0], [0.95, 3.35, 0], [0.95, 3.12, 0]], 0xfacc15);
@@ -3638,6 +3671,7 @@ function downloadHiroMarker(){const W=3,cw=360,ch=415,rows=Math.ceil(MK_ALL.leng
     addCyl(piston, [0, -0.78, 0], 0.1, 0.1, 1.45, MAT.steel, 'cylinder');
     addBox(piston, [0, -1.5, 0], [0.7, 0.18, 0.55], MAT.cyan, 'cylinder');
     addBox(g, [2.2, 0.35, 0], [1.0, 0.5, 0.7], new THREE.MeshStandardMaterial({ color: 0x3b82f6, metalness: 0.3, roughness: 0.45 }));
+    const loadBlockH = addBox(g, [3.6, 0.45, 0], [0.45, 0.35, 0.45], MAT.red);
     addLabel(g, 'Silinder hidrolik · gaya besar & kaku', [2.2, 3.05, 0], '#fde68a', 3.6);
 
     const c1 = addTube(g, [[-2.9, 1.0, 0], [-2.3, 1.0, 0]], 0.075, MAT.amber).curve;
@@ -3649,11 +3683,16 @@ function downloadHiroMarker(){const W=3,cw=360,ch=415,rows=Math.ceil(MK_ALL.leng
     const returnParticles = addParticleSet(g, [c4], 0xfcd34d, 5, 0.07);
 
     g.userData.animate = (dt, t) => {
-      gear.rotation.z += dt * 2.6;
-      spring.children.forEach((c, i) => { c.scale.y = 1 + 0.12 * Math.sin(t * 3 + i); });
-      piston.position.y = 2.55 - (0.5 + 0.5 * Math.sin(t * 1.1)) * 0.8;
-      particles.forEach(p => { p.t = (p.t + dt * 0.34) % 1; p.mesh.position.copy(p.curve.getPointAt(p.t)); });
-      returnParticles.forEach(p => { p.t = (p.t + dt * 0.28) % 1; p.mesh.position.copy(p.curve.getPointAt(p.t)); });
+      const v = visualDrive();
+      gear.rotation.z += dt * 2.6 * v.supply * (0.4 + v.valve);
+      spoolMarkH.position.x = -0.55 + state.valveOpening * 0.22;
+      spring.children.forEach((c, i) => { c.scale.y = 0.82 + 0.18 * v.supply + 0.08 * Math.sin(t * 3 + i) * (0.3 + v.valve); });
+      piston.position.y = 2.55 - v.pv * 0.72 * (0.85 + 0.15 * v.supply);
+      const pistonScale = THREE.MathUtils.clamp(v.bore, 0.72, 1.45);
+      piston.scale.set(1, pistonScale, pistonScale);
+      loadBlockH.scale.setScalar(THREE.MathUtils.clamp(0.7 + v.demand * 0.3, 0.7, 1.42));
+      particles.forEach(p => { p.t = (p.t + dt * (0.12 + v.valve * 0.46) * v.supply) % 1; p.mesh.position.copy(p.curve.getPointAt(p.t)); });
+      returnParticles.forEach(p => { p.t = (p.t + dt * (0.1 + v.valve * 0.32) * v.supply) % 1; p.mesh.position.copy(p.curve.getPointAt(p.t)); });
     };
     return g;
   }
@@ -3665,6 +3704,11 @@ function downloadHiroMarker(){const W=3,cw=360,ch=415,rows=Math.ceil(MK_ALL.leng
     const keys = ['power', 'conditioning', 'valve', 'cylinder', 'sensor', 'controller'];
     const names = ['Sumber tenaga', 'Unit pengolah', 'Katup proporsional', 'Silinder', 'Sensor posisi', 'Kontroler'];
     const groups = [];
+    let fanE = null;
+    let spoolMarkE = null;
+    let sensorMarkE = null;
+    let cylMarkE = null;
+    let ledE = null;
     xs.forEach((x, i) => {
       const pedestal = new THREE.Group();
       pedestal.position.set(x, 0.1, 0);
@@ -3674,12 +3718,12 @@ function downloadHiroMarker(){const W=3,cw=360,ch=415,rows=Math.ceil(MK_ALL.leng
       body.position.y = 0.75;
       pedestal.add(body);
       const key = keys[i];
-      if (i === 0) { addCompressorAssembly(body, [0, 0.55, 0], key); body.scale.setScalar(0.78); }
+      if (i === 0) { fanE = addCompressorAssembly(body, [0, 0.55, 0], key).fan; body.scale.setScalar(0.78); }
       if (i === 1) { addFRLAssembly(body, [0, 0.55, 0], key); body.scale.setScalar(0.88); }
-      if (i === 2) { addValveAssembly(body, [0, 0.55, 0], key, 0xcbd5e1); body.scale.setScalar(0.88); }
-      if (i === 3) { addCylinderBarrel(body, [0, 0.6, 0], key, { radius: 0.34, height: 1.4 }); body.scale.setScalar(0.92); }
-      if (i === 4) { addSensorBar(body, [0, 0.6, 0], key, 1.3); }
-      if (i === 5) { addControllerPanel(body, [0, 0.55, 0], key, 0x22d3ee); }
+      if (i === 2) { addValveAssembly(body, [0, 0.55, 0], key, 0xcbd5e1); spoolMarkE = addBox(body, [0.22, 0.55, 0.36], [0.2, 0.08, 0.08], MAT.cyan, key); body.scale.setScalar(0.88); }
+      if (i === 3) { addCylinderBarrel(body, [0, 0.6, 0], key, { radius: 0.34, height: 1.4 }); cylMarkE = addBox(body, [0, 0.6, 0.42], [0.3, 0.12, 0.12], MAT.cyan, key); body.scale.setScalar(0.92); }
+      if (i === 4) { addSensorBar(body, [0, 0.6, 0], key, 1.3); sensorMarkE = addBox(body, [0, 0.6, 0.32], [0.1, 0.16, 0.08], MAT.amber, key); }
+      if (i === 5) { addControllerPanel(body, [0, 0.55, 0], key, 0x22d3ee); ledE = addMesh(body, new THREE.SphereGeometry(0.055, 10, 8), new THREE.MeshBasicMaterial({ color: 0x34d399 }), [0.36, 0.7, 0.3]); }
       addLabel(g, (i + 1) + '. ' + names[i], [x, 2.5, 0], i === 4 ? '#fde68a' : '#e2e8f0', 2.4);
       groups.push(body);
     });
@@ -3689,11 +3733,17 @@ function downloadHiroMarker(){const W=3,cw=360,ch=415,rows=Math.ceil(MK_ALL.leng
     addLabel(g, '← JALUR INFORMASI (UMPAN BALIK)', [1.4, 1.65, -1.35], '#fde68a', 4.0);
 
     g.userData.animate = (dt, t) => {
+      const v = visualDrive();
       groups.forEach((grp, i) => {
         const active = state.selectedComp === keys[i];
         grp.position.y = 0.75 + Math.sin(t * 1.6 + i * 0.7) * 0.045 + (active ? 0.24 : 0);
         grp.rotation.y = active ? Math.sin(t * 1.8) * 0.24 : 0;
       });
+      if (fanE) fanE.rotation.x += dt * 3 * v.supply * (0.3 + v.valve);
+      if (spoolMarkE) spoolMarkE.position.x = 0.22 + state.valveOpening * 0.16;
+      if (sensorMarkE) sensorMarkE.position.y = 0.6 - v.pv * 0.45;
+      if (cylMarkE) cylMarkE.position.y = 0.6 - v.pv * 0.5;
+      if (ledE) ledE.material.color.setHex(Math.abs(v.error) > 10 ? 0xef4444 : 0x34d399);
     };
     return g;
   }
@@ -3753,14 +3803,22 @@ function downloadHiroMarker(){const W=3,cw=360,ch=415,rows=Math.ceil(MK_ALL.leng
           setFlowStep(flow.stage + 1);
         }
       }
+      const v = visualDrive();
       const target = state.setpoint;
-      const pv = state.isPlaying ? state.actualPos : target * (1 - Math.exp(-t * 0.85));
+      const sensorFault = state.faultMode === 'sensor' || state.labCurrent < 4;
+      const pv = sensorFault ? 0 : state.isPlaying ? state.actualPos : target * (1 - Math.exp(-t * 0.85));
       const e = target - pv;
       const u = Math.abs(e) * 0.05 * state.kpMul;
-      errorLabel.userData.setText('e = ' + e.toFixed(1) + ' mm');
-      controlLabel.userData.setText('u = ' + u.toFixed(2) + ' V');
-      const speed = flow.playing ? 0.34 : 0.22;
-      tokens.forEach(p => { p.t = (p.t + dt * speed) % 1; p.mesh.position.copy(p.curve.getPointAt(p.t)); });
+      errorLabel.userData.setText('e = ' + e.toFixed(1) + ' mm' + (state.labCurrent < 4 ? ' · I < 4 mA' : ''));
+      controlLabel.userData.setText('u = ' + u.toFixed(2) + ' V · katup ' + Math.round(v.valve * 100) + '%');
+      if (flow.nodes[6]) flow.nodes[6].label.userData.setText('PV ' + pv.toFixed(0) + ' mm');
+      if (flow.nodes[7]) flow.nodes[7].label.userData.setText(sensorFault ? '0 mA' : state.labCurrent.toFixed(1) + ' mA');
+      const speed = flow.playing ? 0.34 : 0.1 + v.valve * 0.3;
+      tokens.forEach(p => {
+        p.mesh.visible = !sensorFault || p.curve !== back;
+        p.t = (p.t + dt * speed * (0.4 + v.supply * 0.6)) % 1;
+        p.mesh.position.copy(p.curve.getPointAt(p.t));
+      });
     };
     return g;
   }
@@ -3795,15 +3853,21 @@ function downloadHiroMarker(){const W=3,cw=360,ch=415,rows=Math.ceil(MK_ALL.leng
     window.__kpStations = stations;
 
     g.userData.animate = (dt, t) => {
+      const v = visualDrive();
       stations.forEach(s => {
-        const scale = s.idx === 1 ? THREE.MathUtils.clamp(state.kpMul || 1, 0.2, 3.5) : 1;
-        const oscillate = s.idx === 1 ? (state.kpMul || 1) > 2 : s.oscillate;
-        s.phase += dt * s.speed * scale;
+        const kp = s.idx === 1 ? (state.kpMul || 1) : (s.idx === 0 ? 0.3 : 3.5);
+        const drag = state.faultMode === 'load' ? 0.62 : 1;
+        const boost = state.faultMode === 'sensor' ? 1.45 : 1;
+        s.phase += dt * s.speed * (0.55 + 0.45 * THREE.MathUtils.clamp(kp / 3.5, 0, 1.2)) * v.supply * drag * boost * v.bore / v.demand;
         let norm = 1 - Math.exp(-s.phase);
+        const oscillate = s.oscillate || (s.idx === 1 && kp > 2);
         if (oscillate) norm = 1 - Math.exp(-s.phase) * Math.cos(s.phase * 2.4);
         norm = THREE.MathUtils.clamp(norm, -0.15, 1.15);
-        s.piston.position.y = 2.8 - norm * 1.0;
-        s.info.userData.setText('e = ' + ((1 - norm) * 100).toFixed(0) + ' mm');
+        const pistonScale = THREE.MathUtils.clamp(v.bore, 0.7, 1.3);
+        s.piston.position.y = 2.8 - norm * v.sp * 1.0;
+        s.piston.scale.set(1, pistonScale, pistonScale);
+        const actual = norm * 120;
+        s.info.userData.setText('PV ' + actual.toFixed(0) + ' mm · e ' + (state.setpoint - actual).toFixed(0) + ' mm');
         if (s.idx === 1 && s.label) s.label.userData.setText('Kp ×' + (state.kpMul || 1).toFixed(1));
       });
     };
@@ -3815,12 +3879,13 @@ function downloadHiroMarker(){const W=3,cw=360,ch=415,rows=Math.ceil(MK_ALL.leng
     addBox(g, [0, -0.08, 0], [12.5, 0.18, 4.2], MAT.dark);
     const stations = [];
     const defs = [
-      { x: -3.7, title: 'Kebocoran selang', color: 0xfb7185, key: 'conditioning', mode: 'leak', action: 'Isolasi · buang tekanan' },
-      { x: 0, title: 'Sensor putus · 0 mA', color: 0xef4444, key: 'sensor', mode: 'sensor', action: 'Cek kabel 4–20 mA' },
-      { x: 3.7, title: 'Tekanan sumber turun', color: 0xfbbf24, key: 'power', mode: 'pressure', action: 'Cek sumber / regulator' }
+      { x: -4.65, title: 'Beban berlebih', color: 0xfb7185, key: 'cylinder', mode: 'load', action: 'Kurangi beban · cek mekanik' },
+      { x: -1.55, title: 'Kebocoran selang', color: 0x38bdf8, key: 'conditioning', mode: 'leak', action: 'Isolasi · buang tekanan' },
+      { x: 1.55, title: 'Sensor putus · 0 mA', color: 0xef4444, key: 'sensor', mode: 'sensor', action: 'Cek kabel 4–20 mA' },
+      { x: 4.65, title: 'Tekanan sumber turun', color: 0xfbbf24, key: 'power', mode: 'pressure', action: 'Cek sumber / regulator' }
     ];
     defs.forEach(s => {
-      addBox(g, [s.x, 0.12, 0], [3.2, 0.22, 2.8], new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.45, roughness: 0.5 }));
+      addBox(g, [s.x, 0.12, 0], [2.85, 0.22, 2.8], new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.45, roughness: 0.5 }));
       addBox(g, [s.x - 0.8, 0.85, 0], [0.95, 0.7, 0.7], MAT.blue, s.key);
       addBox(g, [s.x + 0.3, 0.85, -0.8], [0.52, 0.58, 0.5], MAT.cyan, 'valve');
       addBox(g, [s.x - 1.15, 1.75, -0.8], [0.7, 0.45, 0.3], MAT.dark, 'controller');
@@ -3833,7 +3898,7 @@ function downloadHiroMarker(){const W=3,cw=360,ch=415,rows=Math.ceil(MK_ALL.leng
       addBox(g, [s.x + 1.15, 0.7, 0.9], [0.5, 0.7, 0.2], MAT.red);
       addLabel(g, 'STOP / amankan dulu', [s.x + 1.15, 1.25, 0.9], '#fca5a5', 2.2);
       const info = addLabel(g, s.action, [s.x, 0.5, 1.2], '#e2e8f0', 2.5);
-      const station = { ...s, beacon, halo, info, spray: [], puddle: null, gauge: null, cable: null, spark: null };
+      const station = { ...s, beacon, halo, info, spray: [], puddle: null, gauge: null, cable: null, spark: null, weight: null };
       if (s.mode === 'leak') {
         const origin = new THREE.Vector3(s.x + 0.05, 0.9, 0.12);
         station.puddle = addMesh(g, new THREE.CircleGeometry(0.46, 32), new THREE.MeshBasicMaterial({ color: 0x78350f, transparent: true, opacity: 0.78, side: THREE.DoubleSide }), [s.x - 0.45, 0.235, 0.28]);
@@ -3859,18 +3924,28 @@ function downloadHiroMarker(){const W=3,cw=360,ch=415,rows=Math.ceil(MK_ALL.leng
         station.spark = addMesh(g, new THREE.SphereGeometry(0.08, 10, 10), new THREE.MeshBasicMaterial({ color: 0xffffff }), [s.x + 0.1, 2.25, -0.35]);
         station.infoSignal = addLabel(g, '4–20 mA → 0 mA', [s.x - 0.2, 2.65, -0.35], '#fca5a5', 2.2);
       }
+      if (s.mode === 'load') {
+        station.weight = addBox(g, [s.x + 0.55, 1.95, 0], [0.5, 0.32, 0.5], MAT.red, s.key);
+        station.weight.visible = false;
+      }
       stations.push(station);
     });
     addLabel(g, 'Urutan: amankan → catat gejala → jalur energi → jalur informasi → uji', [0, 3.9, 0], '#fde68a', 5.2);
 
     g.userData.animate = (dt, t) => {
+      const v = visualDrive();
       stations.forEach((s, i) => {
-        const active = state.faultMode === s.mode;
+        const active = state.faultMode === s.mode || (s.mode === 'sensor' && state.labCurrent < 4);
         s.beacon.material.color.setHex(Math.floor(t * (active ? 8 : 2.5) + i) % 2 === 0 ? 0xffffff : s.color);
         s.beacon.scale.setScalar(active ? 1.35 : 1);
         s.halo.visible = active;
         s.halo.rotation.z += dt * (active ? 2.2 : 0.5);
         s.info.userData.setText(active ? 'AKTIF: ' + s.action : s.action);
+        if (s.weight) {
+          s.weight.visible = active;
+          s.weight.position.y = 1.95 + Math.sin(t * 3) * 0.05;
+          s.weight.scale.setScalar(THREE.MathUtils.clamp(0.75 + v.demand * 0.25, 0.75, 1.4));
+        }
         if (s.spray.length) {
           s.spray.forEach(p => {
             const phase = (p.phase + t * (active ? 0.8 : 0.2)) % 1;
@@ -3885,12 +3960,12 @@ function downloadHiroMarker(){const W=3,cw=360,ch=415,rows=Math.ceil(MK_ALL.leng
         if (s.gauge) {
           const p = active ? 0.18 : 0.75;
           s.gauge.needle.rotation.z = -0.9 + p * 1.8;
-          if (s.infoGauge) s.infoGauge.userData.setText(active ? '2 bar · drop' : '6 bar');
+          if (s.infoGauge) s.infoGauge.userData.setText(active ? '2 bar · drop' : '6 bar · ' + (state.medium === 'hydraulic' ? '100' : '6') + ' bar');
         }
         if (s.spark) {
           s.spark.visible = active && Math.floor(t * 10) % 2 === 0;
           s.cable.visible = active;
-          if (s.infoSignal) s.infoSignal.userData.setText(active ? '0 mA · kabel putus' : '4–20 mA normal');
+          if (s.infoSignal) s.infoSignal.userData.setText(active ? state.labCurrent.toFixed(1) + ' mA · kabel putus' : state.labCurrent.toFixed(1) + ' mA normal');
         }
       });
     };
@@ -3901,33 +3976,40 @@ function downloadHiroMarker(){const W=3,cw=360,ch=415,rows=Math.ceil(MK_ALL.leng
     const g = new THREE.Group();
     addBox(g, [0, -0.08, 0], [12.5, 0.18, 4.2], MAT.dark);
     const configs = [
-      { x: -3.1, r: 0.95, color: 0x0ea5e9, label: 'Pneumatik 6 bar · Ø ≈ 206 mm', detail: 'A ≈ 0,0333 m²' },
-      { x: 3.1, r: 0.32, color: 0xf59e0b, label: 'Hidrolik 100 bar · Ø ≈ 51 mm', detail: 'A = 0,0020 m²' }
+      { x: -3.1, r: 0.95, req: 206, color: 0x0ea5e9, label: 'Pneumatik 6 bar · Ø ≈ 206 mm', detail: 'A ≈ 0,0333 m²' },
+      { x: 3.1, r: 0.32, req: 51, color: 0xf59e0b, label: 'Hidrolik 100 bar · Ø ≈ 51 mm', detail: 'A = 0,0020 m²' }
     ];
     const pistons = [];
     configs.forEach(c => {
       addBox(g, [c.x, 0.12, 0], [4.6, 0.24, 3.0], MAT.dark);
       addBox(g, [c.x - 1.55, 0.48, 0], [0.85, 0.6, 0.7], c.x < 0 ? MAT.blue : MAT.amber, c.x < 0 ? 'power' : 'conditioning');
       addCyl(g, [c.x + 1.45, 0.85, 0], 0.2, 0.2, 0.45, MAT.cyan, 'valve', [0, 0, Math.PI / 2]);
-      addCylinderBarrel(g, [c.x, 1.6, 0], 'cylinder', { radius: c.r, height: 2.3 });
+      const barrel = addCylinderBarrel(g, [c.x, 1.6, 0], 'cylinder', { radius: c.r, height: 2.3 });
       const piston = new THREE.Group();
       piston.position.set(c.x, 2.45, 0);
       g.add(piston);
       addCyl(piston, [0, 0, 0], c.r * 0.88, c.r * 0.88, 0.16, new THREE.MeshStandardMaterial({ color: c.color, metalness: 0.55, roughness: 0.28 }), 'cylinder');
       addCyl(piston, [0, -0.95, 0], 0.12, 0.12, 1.85, MAT.steel, 'cylinder');
       addBox(g, [c.x, 0.35, 0], [1.25, 0.5, 0.8], new THREE.MeshStandardMaterial({ color: 0x3b82f6, metalness: 0.3, roughness: 0.45 }));
-      addLabel(g, c.label, [c.x, 3.85, 0], c.x < 0 ? '#67e8f9' : '#fcd34d', 4.0);
-      addLabel(g, c.detail, [c.x, 3.25, 0], '#e2e8f0', 2.2);
+      const labelObj = addLabel(g, c.label, [c.x, 3.85, 0], c.x < 0 ? '#67e8f9' : '#fcd34d', 4.0);
+      const detailObj = addLabel(g, c.detail, [c.x, 3.25, 0], '#e2e8f0', 2.2);
       const arrow = addArrow(g, [c.x, 2.7, 1.35], [c.x, 4.6, 1.35], c.color, 0.36);
-      pistons.push({ piston, arrow });
+      pistons.push({ piston, barrel: barrel.group, arrow, label: labelObj, detail: detailObj, req: c.req, isPneu: c.x < 0 });
     });
     addLabel(g, 'Gaya sama 20 kN · tekanan berbeda → ukuran silinder sangat berbeda', [0, 5.05, 0], '#e2e8f0', 6.0);
 
     g.userData.animate = (dt, t) => {
-      const stroke = (0.5 + 0.5 * Math.sin(t * 1.2)) * 0.8;
+      const v = visualDrive();
       pistons.forEach(p => {
-        p.piston.position.y = 2.45 - stroke;
-        p.arrow.setLength(0.8 + 0.35 * (0.5 + 0.5 * Math.sin(t * 2.4)), 0.34, 0.16);
+        const req = p.req * Math.sqrt(THREE.MathUtils.clamp(state.labForce / 20, 0.05, 6.25));
+        const barrelScale = THREE.MathUtils.clamp(req / p.req, 0.25, 2.2);
+        const chosen = THREE.MathUtils.clamp(state.labDiameter / req, 0.25, 1.8);
+        p.barrel.scale.set(barrelScale, 1, barrelScale);
+        p.piston.position.y = 2.45 - v.pv * 0.8 * (0.8 + 0.2 * v.supply);
+        p.piston.scale.set(1, chosen, chosen);
+        p.arrow.setLength((0.55 + v.valve * 0.7) * v.supply, 0.34, 0.16);
+        p.label.userData.setText((p.isPneu ? 'Pneumatik 6 bar' : 'Hidrolik 100 bar') + ' · Ø ≈ ' + req.toFixed(0) + ' mm');
+        p.detail.userData.setText('A = ' + (Math.PI * Math.pow(req / 1000, 2) / 4).toFixed(5) + ' m² · Ø pilih ' + state.labDiameter.toFixed(0) + ' mm');
       });
     };
     return g;
