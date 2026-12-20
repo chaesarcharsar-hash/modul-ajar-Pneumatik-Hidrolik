@@ -2575,5 +2575,760 @@ function renderHiroMarkerCanvas(){renderMarkerGrid()}
 function openMarkerModal(){renderMarkerGrid();const m=$tp('marker-modal');m.classList.remove('hidden');m.classList.add('flex')}
 function downloadHiroMarker(){const W=3,cw=360,ch=415,rows=Math.ceil(MK_ALL.length/W),cv=document.createElement('canvas');cv.width=W*cw;cv.height=rows*ch;const g=cv.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,cv.width,cv.height);g.textAlign='center';const wrap=(txt,cx,y,maxW,lh)=>{const ws=txt.split(' ');let ln='';let yy=y;for(const w of ws){const test=ln?ln+' '+w:w;if(g.measureText(test).width>maxW&&ln){g.fillText(ln,cx,yy);ln=w;yy+=lh}else ln=test}if(ln)g.fillText(ln,cx,yy)};MK_ALL.forEach((m,i)=>{const t=document.createElement('canvas');t.width=t.height=280;drawMk(t,i);const x=(i%W)*cw,y=Math.floor(i/W)*ch;g.save();g.setLineDash([6,5]);g.strokeStyle='#94a3b8';g.lineWidth=1.5;g.strokeRect(x+8,y+8,cw-16,ch-16);g.restore();g.drawImage(t,x+40,y+22,280,280);g.fillStyle='#0f172a';g.font='bold 15px monospace';const isT=i<TOPICS.length;g.fillText(isT?TOPICS[i].code+' · '+TOPICS[i].sub:'HIRO · MENU RIG LENGKAP',x+cw/2,y+324);g.fillStyle='#334155';g.font='12px sans-serif';wrap(isT?TOPICS[i].t:'Rig lengkap & menu 8 topik (M1-01 s.d. M3-01)',x+cw/2,y+346,cw-36,16);g.fillStyle='#64748b';g.font='10px monospace';g.fillText('Matriks 16x16 · Rasio 0,50 · Potong di garis putus',x+cw/2,y+392)});const a=document.createElement('a');a.download='Marker_AR_ClosedLoop_9_Sinkron.png';a.href=cv.toDataURL('image/png');a.click();showToast('Lembar 9 marker AR (3×3) diunduh. Cetak skala 100% di kertas matte, min. 5 × 5 cm.','🏁')}
   </script>
+  <script>
+(function () {
+  const baseApplyTopic = applyTopic;
+  const baseSetAppMode = setAppMode;
+  const baseUpdateWebARTracking = updateWebARTracking;
+  const baseAnimateParticles = animateParticles;
+
+  const MAT = {
+    dark: new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.62, roughness: 0.38 }),
+    steel: new THREE.MeshStandardMaterial({ color: 0x9aa8b8, metalness: 0.86, roughness: 0.22 }),
+    blue: new THREE.MeshStandardMaterial({ color: 0x0ea5e9, metalness: 0.52, roughness: 0.28 }),
+    cyan: new THREE.MeshStandardMaterial({ color: 0x22d3ee, metalness: 0.45, roughness: 0.3 }),
+    amber: new THREE.MeshStandardMaterial({ color: 0xf59e0b, metalness: 0.48, roughness: 0.32 }),
+    red: new THREE.MeshStandardMaterial({ color: 0xef4444, metalness: 0.4, roughness: 0.35 }),
+    green: new THREE.MeshStandardMaterial({ color: 0x10b981, metalness: 0.4, roughness: 0.35 }),
+    glass: new THREE.MeshPhysicalMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.32, roughness: 0.08, metalness: 0.05, depthWrite: false }),
+    fluid: new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.42 }),
+    oil: new THREE.MeshBasicMaterial({ color: 0xf59e0b, transparent: true, opacity: 0.55 }),
+    glow: new THREE.MeshBasicMaterial({ color: 0x67e8f9 })
+  };
+
+  const sceneCache = {};
+  const topicCards = [];
+  state.topicIndex = -1;
+  state.viewMode = 'iso';
+  state.autoLockOnScan = true;
+  state.topicApplied = false;
+
+  const SCENE_META = [
+    { code: 'M1-01', title: 'Open Loop vs Closed Loop', desc: 'Dua jalur berdampingan: kiri tanpa sensor, kanan dengan umpan balik posisi. Amati koreksi saat beban berubah.', parts: [['power', 'Sumber tenaga'], ['valve', 'Katup'], ['cylinder', 'Silinder'], ['sensor', 'Sensor posisi'], ['controller', 'Kontroler']] },
+    { code: 'M1-02', title: 'Aliran Energi Pneumatik & FRL', desc: 'Rangkaian udara: kompresor → tangki → filter/regulator/lubricator → katup → silinder → buang atmosfer.', parts: [['power', 'Kompresor & tangki'], ['conditioning', 'Unit FRL'], ['valve', 'Katup proporsional'], ['cylinder', 'Silinder'], ['controller', 'Kontroler']] },
+    { code: 'M1-03', title: 'Aliran Energi Hidrolik & Relief', desc: 'Rangkaian oli: tangki → pompa → relief valve → katup → silinder → balik ke tangki. Perhatikan jalur balik.', parts: [['conditioning', 'Tangki & filter oli'], ['power', 'Pompa hidrolik'], ['valve', 'Relief & katup arah'], ['cylinder', 'Silinder hidrolik'], ['sensor', 'Sensor posisi']] },
+    { code: 'M1-04', title: 'Lima Komponen Utama & Jalur', desc: 'Model komponen dipisah (“exploded view”). Ketuk tiap komponen untuk nama, fungsi, masukan, keluaran, dan akibat kerusakannya.', parts: [['power', 'Sumber tenaga'], ['conditioning', 'Unit pengolah'], ['valve', 'Elemen kendali akhir'], ['cylinder', 'Aktuator'], ['sensor', 'Sensor posisi'], ['controller', 'Kontroler']] },
+    { code: 'M2-01', title: 'Diagram Blok & Pelacakan Error', desc: 'Blok 3D dengan token yang bergerak: SP → pembanding → kontroler → katup → aktuator → PV → sensor → kembali.', parts: [['controller', 'Pembanding & kontroler'], ['valve', 'Katup'], ['cylinder', 'Aktuator'], ['sensor', 'Sensor'], ['power', 'Sumber tenaga']] },
+    { code: 'M2-02', title: 'Respons Kp: Kecil, Sedang, Besar', desc: 'Tiga penekan berjalan bersama dengan Kp berbeda. Bandingkan lambat, stabil, dan overshoot/osilasi.', parts: [['controller', 'Kontroler / Kp'], ['valve', 'Katup proporsional'], ['cylinder', 'Silinder'], ['sensor', 'Sensor posisi']] },
+    { code: 'M2-03', title: 'Analisis Gangguan & Pengaman', desc: 'Tiga stasiun gangguan: kebocoran, sensor putus 4–20 mA, dan tekanan turun. Utamakan keselamatan sebelum memeriksa.', parts: [['conditioning', 'Sumber & tekanan'], ['valve', 'Katup'], ['sensor', 'Sensor / kabel'], ['cylinder', 'Aktuator'], ['controller', 'Kontroler']] },
+    { code: 'M3-01', title: 'Komparasi 20 kN: Pneumatik vs Hidrolik', desc: 'Dua silinder skala nyata untuk gaya 20 kN: Ø ≈ 206 mm pada 6 bar berhadapan dengan Ø ≈ 51 mm pada 100 bar.', parts: [['power', 'Kompresor / pompa'], ['conditioning', 'FRL / tangki oli'], ['valve', 'Jenis katup'], ['cylinder', 'Ukuran silinder']] },
+    { code: 'HIRO', title: 'Marker Hub — Semua Topik', desc: 'Model rig lengkap dengan delapan kartu topik. Ketuk kartu 3D untuk berpindah ke materi yang sesuai.', parts: [] }
+  ];
+
+  function addMesh(parent, geo, mat, pos, key) {
+    const m = new THREE.Mesh(geo, mat);
+    if (pos) m.position.set(pos[0], pos[1], pos[2]);
+    m.castShadow = true;
+    m.receiveShadow = true;
+    parent.add(m);
+    if (key) {
+      m.userData.compKey = key;
+      interactiveMeshes.push(m);
+    }
+    return m;
+  }
+
+  function addBox(parent, pos, size, mat, key) {
+    return addMesh(parent, new THREE.BoxGeometry(size[0], size[1], size[2]), mat, pos, key);
+  }
+
+  function addCyl(parent, pos, r1, r2, h, mat, key, rot) {
+    const m = addMesh(parent, new THREE.CylinderGeometry(r1, r2, h, 28), mat, pos, key);
+    if (rot) m.rotation.set(rot[0] || 0, rot[1] || 0, rot[2] || 0);
+    return m;
+  }
+
+  function addTube(parent, pts, radius, mat) {
+    const curve = new THREE.CatmullRomCurve3(pts.map(p => new THREE.Vector3(p[0], p[1], p[2])));
+    const mesh = addMesh(parent, new THREE.TubeGeometry(curve, 56, radius, 10, false), mat);
+    return { curve, mesh };
+  }
+
+  function addDashed(parent, pts, color) {
+    const curve = new THREE.CatmullRomCurve3(pts.map(p => new THREE.Vector3(p[0], p[1], p[2])));
+    const line = new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints(curve.getPoints(80)),
+      new THREE.LineDashedMaterial({ color, dashSize: 0.18, gapSize: 0.11 })
+    );
+    line.computeLineDistances();
+    parent.add(line);
+    return line;
+  }
+
+  function addLabel(parent, text, pos, color, width) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 640;
+    canvas.height = 160;
+    const ctx = canvas.getContext('2d');
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.encoding = THREE.sRGBEncoding;
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: texture, transparent: true, depthTest: false }));
+    sprite.position.set(pos[0], pos[1], pos[2]);
+    sprite.scale.set(width || 3.1, (width || 3.1) * 0.25, 1);
+    const draw = (txt) => {
+      ctx.clearRect(0, 0, 640, 160);
+      ctx.fillStyle = 'rgba(2,6,23,0.86)';
+      ctx.fillRect(0, 18, 640, 124);
+      ctx.strokeStyle = color || '#67e8f9';
+      ctx.lineWidth = 6;
+      ctx.strokeRect(3, 21, 634, 118);
+      ctx.fillStyle = color || '#e2e8f0';
+      ctx.font = 'bold 44px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(txt, 320, 84);
+      texture.needsUpdate = true;
+    };
+    draw(text);
+    sprite.userData.setText = draw;
+    parent.add(sprite);
+    return sprite;
+  }
+
+  function addArrow(parent, from, to, color, headLength) {
+    const a = new THREE.Vector3(from[0], from[1], from[2]);
+    const b = new THREE.Vector3(to[0], to[1], to[2]);
+    const dir = b.clone().sub(a);
+    const len = dir.length();
+    const arrow = new THREE.ArrowHelper(dir.clone().normalize(), a, len, color, headLength || 0.28, 0.16);
+    parent.add(arrow);
+    return arrow;
+  }
+
+  function addParticleSet(parent, curves, color, count, radius) {
+    const particles = [];
+    curves.forEach(curve => {
+      for (let i = 0; i < count; i++) {
+        const p = addMesh(parent, new THREE.SphereGeometry(radius, 10, 10), new THREE.MeshBasicMaterial({ color }));
+        particles.push({ mesh: p, curve, t: i / count });
+      }
+    });
+    return particles;
+  }
+
+  function buildOpenClosed() {
+    const g = new THREE.Group();
+    addBox(g, [0, -0.08, 0], [12.5, 0.18, 4.4], MAT.dark);
+    const store = { openPiston: null, closedPiston: null, load: null };
+
+    [-3.3, 3.3].forEach((x, idx) => {
+      const closed = idx === 1;
+      addBox(g, [x, 0.12, 0], [4.7, 0.22, 2.7], new THREE.MeshStandardMaterial({ color: closed ? 0x0f5132 : 0x3f1d2b, metalness: 0.4, roughness: 0.5 }));
+      addLabel(g, closed ? 'CLOSED LOOP · ada sensor' : 'OPEN LOOP · tanpa sensor', [x, 4.1, 0], closed ? '#6ee7b7' : '#fda4af', 3.5);
+
+      addBox(g, [x - 1.45, 0.85, 0], [0.75, 0.7, 0.7], closed ? MAT.green : MAT.amber, 'controller');
+      addLabel(g, closed ? 'Kontroler' : 'Timer 2 dtk', [x - 1.45, 1.55, 0], '#e2e8f0', 1.6);
+
+      addBox(g, [x - 0.35, 0.7, 0], [0.7, 0.5, 0.55], MAT.blue, 'valve');
+      addTube(g, [[x - 1.05, 0.85, 0], [x - 0.7, 0.8, 0]], 0.07, MAT.steel);
+      addTube(g, [[x, 0.8, 0], [x + 0.35, 1.35, 0]], 0.07, closed ? MAT.cyan : MAT.blue);
+
+      addCyl(g, [x + 1.0, 1.65, 0], 0.42, 0.42, 1.9, MAT.glass, 'cylinder', [0, 0, Math.PI / 2]);
+      const piston = new THREE.Group();
+      piston.position.set(x + 0.25, 1.65, 0);
+      g.add(piston);
+      addCyl(piston, [0, 0, 0], 0.36, 0.36, 0.18, MAT.amber, 'cylinder', [0, 0, Math.PI / 2]);
+      addCyl(piston, [0.52, 0, 0], 0.09, 0.09, 1.05, MAT.steel, 'cylinder', [0, 0, Math.PI / 2]);
+      addBox(piston, [1.05, 0, 0], [0.35, 0.42, 0.5], MAT.cyan, 'cylinder');
+      addBox(g, [x + 2.35, 0.42, 0], [0.65, 0.55, 0.65], new THREE.MeshStandardMaterial({ color: 0x3b82f6, metalness: 0.3, roughness: 0.45 }));
+
+      const load = addBox(g, [x + 2.35, 0.9, 0], [0.5, 0.25, 0.5], MAT.red);
+      load.visible = false;
+
+      if (closed) {
+        addBox(g, [x + 1.0, 2.6, 0], [0.3, 0.8, 0.3], MAT.amber, 'sensor');
+        addDashed(g, [[x + 1.0, 2.35, 0], [x - 1.45, 2.35, 0], [x - 1.45, 1.25, 0]], 0xfacc15);
+        addLabel(g, 'PV → e = SP − PV', [x + 0.1, 3.15, 0], '#fde68a', 2.7);
+        store.closedPiston = piston;
+      } else {
+        addLabel(g, 'perintah tetap, hasil tidak dibaca', [x - 0.35, 2.2, 0], '#fda4af', 3.0);
+        store.openPiston = piston;
+      }
+      store.load = load;
+    });
+
+    g.userData.animate = (dt, t) => {
+      const wave = 0.5 + 0.5 * Math.sin(t * 1.9);
+      store.openPiston.position.x = -3.05 + wave * 0.95 - (Math.sin(t * 0.7) > 0.72 ? 0.28 : 0);
+      store.closedPiston.position.x = 3.55 + 0.92 - 0.04 * Math.sin(t * 4.2);
+      store.load.visible = Math.floor(t / 4) % 2 === 1;
+    };
+    return g;
+  }
+
+  function buildPneumatic() {
+    const g = new THREE.Group();
+    addBox(g, [0, -0.08, 0], [12.5, 0.18, 4.2], MAT.dark);
+    addLabel(g, 'PNEUMATIK · udara termampatkan → atmosfer', [0, 4.4, 0], '#67e8f9', 4.6);
+
+    const tank = addCyl(g, [-4.4, 1.05, 0], 0.55, 0.55, 1.7, MAT.blue, 'power', [0, 0, Math.PI / 2]);
+    const motor = addCyl(g, [-4.4, 1.75, 0], 0.3, 0.3, 0.75, MAT.dark, 'power', [0, 0, Math.PI / 2]);
+    const fan = new THREE.Group();
+    fan.position.set(-4.9, 1.75, 0);
+    g.add(fan);
+    for (let i = 0; i < 5; i++) {
+      const blade = addBox(fan, [0, 0.34, 0], [0.08, 0.6, 0.16], MAT.steel);
+      blade.rotation.z = i * Math.PI * 2 / 5;
+    }
+    addLabel(g, 'Kompresor + tangki', [-4.4, 2.45, 0], '#e2e8f0', 2.8);
+
+    addMesh(g, new THREE.BoxGeometry(0.95, 0.22, 0.36), MAT.steel, [-2.6, 1.15, 0], 'conditioning');
+    [-2.9, -2.3].forEach(x => addCyl(g, [x, 0.78, 0], 0.16, 0.14, 0.55, MAT.glass, 'conditioning'));
+    addCyl(g, [-2.6, 1.5, 0.1], 0.16, 0.16, 0.09, new THREE.MeshBasicMaterial({ color: 0xf8fafc }), null, [Math.PI / 2, 0, 0]);
+    addLabel(g, 'FRL · filter–regulator–lubricator', [-2.6, 2.25, 0], '#bae6fd', 3.8);
+
+    addBox(g, [-0.9, 0.75, 0], [1.05, 0.62, 0.55], new THREE.MeshPhysicalMaterial({ color: 0xcbd5e1, transparent: true, opacity: 0.42, roughness: 0.18 }), 'valve');
+    addCyl(g, [-1.55, 0.75, 0], 0.2, 0.2, 0.35, MAT.blue, 'valve', [0, 0, Math.PI / 2]);
+    addCyl(g, [-0.25, 0.75, 0], 0.2, 0.2, 0.35, MAT.blue, 'valve', [0, 0, Math.PI / 2]);
+    addLabel(g, 'Katup proporsional 4/3', [-0.9, 1.7, 0], '#e2e8f0', 2.9);
+
+    addCyl(g, [2.2, 1.55, 0], 0.46, 0.46, 1.9, MAT.glass, 'cylinder');
+    const piston = new THREE.Group();
+    piston.position.set(2.2, 2.25, 0);
+    g.add(piston);
+    addCyl(piston, [0, 0, 0], 0.4, 0.4, 0.16, MAT.amber, 'cylinder');
+    addCyl(piston, [0, -0.78, 0], 0.1, 0.1, 1.45, MAT.steel, 'cylinder');
+    addBox(piston, [0, -1.5, 0], [0.7, 0.18, 0.55], MAT.cyan, 'cylinder');
+    addBox(g, [2.2, 0.35, 0], [1.0, 0.5, 0.7], new THREE.MeshStandardMaterial({ color: 0x3b82f6, metalness: 0.3, roughness: 0.45 }));
+    addBox(g, [3.6, 0.45, 0], [0.45, 0.35, 0.45], MAT.red);
+    addLabel(g, 'Silinder + beban', [2.2, 3.05, 0], '#e2e8f0', 2.5);
+
+    const c1 = addTube(g, [[-3.6, 1.05, 0], [-3.05, 1.15, 0]], 0.075, MAT.cyan).curve;
+    const c2 = addTube(g, [[-2.15, 1.15, 0], [-1.45, 0.85, 0]], 0.075, MAT.cyan).curve;
+    const c3 = addTube(g, [[-0.4, 0.85, 0], [0.7, 0.85, 0], [0.7, 2.45, 0], [1.75, 2.45, 0]], 0.075, MAT.cyan).curve;
+    const c4 = addTube(g, [[2.6, 1.0, 0], [3.5, 1.0, 0], [3.9, 1.8, 0]], 0.06, MAT.steel).curve;
+    addDashed(g, [[2.2, 2.8, 0], [2.2, 3.55, 0], [-0.9, 3.55, 0], [-0.9, 1.12, 0]], 0xfacc15);
+    const particles = addParticleSet(g, [c1, c2, c3, c4], 0x67e8f9, 4, 0.075);
+
+    g.userData.animate = (dt, t) => {
+      fan.rotation.x += dt * 3.4;
+      piston.position.y = 2.5 - (0.5 + 0.5 * Math.sin(t * 1.35)) * 0.85;
+      particles.forEach(p => {
+        p.t = (p.t + dt * (0.18 + 0.4 * Math.abs(Math.sin(t)))) % 1;
+        p.mesh.position.copy(p.curve.getPointAt(p.t));
+      });
+    };
+    return g;
+  }
+
+  function buildHydraulic() {
+    const g = new THREE.Group();
+    addBox(g, [0, -0.08, 0], [12.5, 0.18, 4.2], MAT.dark);
+    addLabel(g, 'HIDROLIK · oli bersirkulasi kembali ke tangki', [0, 4.4, 0], '#fbbf24', 4.6);
+
+    addBox(g, [-4.5, 0.72, 0], [1.5, 1.25, 1.05], MAT.amber, 'conditioning');
+    addBox(g, [-4.5, 0.55, 0.54], [1.25, 0.75, 0.04], MAT.oil);
+    addCyl(g, [-3.0, 1.0, 0], 0.42, 0.42, 0.7, MAT.dark, 'power', [0, 0, Math.PI / 2]);
+    const gear = new THREE.Group();
+    gear.position.set(-3.45, 1.0, 0);
+    g.add(gear);
+    for (let i = 0; i < 8; i++) {
+      const tooth = addBox(gear, [0, 0.38, 0], [0.09, 0.22, 0.2], MAT.steel);
+      tooth.rotation.z = i * Math.PI / 4;
+    }
+    addLabel(g, 'Tangki oli + pompa', [-3.75, 2.0, 0], '#fde68a', 3.0);
+
+    const spring = new THREE.Group();
+    spring.position.set(-1.85, 1.1, 0);
+    g.add(spring);
+    for (let i = 0; i < 5; i++) {
+      addMesh(spring, new THREE.TorusGeometry(0.2, 0.035, 8, 18), MAT.steel, [0, i * 0.16 - 0.32, 0], 'valve').rotation.x = Math.PI / 2;
+    }
+    addBox(spring, [0, 0.58, 0], [0.55, 0.16, 0.4], MAT.red, 'valve');
+    addLabel(g, 'Relief valve · batas aman', [-1.85, 2.2, 0], '#fca5a5', 3.1);
+
+    addBox(g, [-0.55, 0.75, 0], [1.05, 0.62, 0.55], new THREE.MeshPhysicalMaterial({ color: 0xd6d3ce, transparent: true, opacity: 0.44, roughness: 0.16 }), 'valve');
+    addCyl(g, [2.2, 1.55, 0], 0.46, 0.46, 1.9, MAT.glass, 'cylinder');
+    const piston = new THREE.Group();
+    piston.position.set(2.2, 2.3, 0);
+    g.add(piston);
+    addCyl(piston, [0, 0, 0], 0.4, 0.4, 0.16, MAT.amber, 'cylinder');
+    addCyl(piston, [0, -0.78, 0], 0.1, 0.1, 1.45, MAT.steel, 'cylinder');
+    addBox(piston, [0, -1.5, 0], [0.7, 0.18, 0.55], MAT.cyan, 'cylinder');
+    addBox(g, [2.2, 0.35, 0], [1.0, 0.5, 0.7], new THREE.MeshStandardMaterial({ color: 0x3b82f6, metalness: 0.3, roughness: 0.45 }));
+    addLabel(g, 'Silinder hidrolik · gaya besar & kaku', [2.2, 3.05, 0], '#fde68a', 3.6);
+
+    const c1 = addTube(g, [[-3.75, 1.0, 0], [-2.3, 1.0, 0]], 0.075, MAT.amber).curve;
+    const c2 = addTube(g, [[-1.3, 1.0, 0], [-1.05, 0.8, 0]], 0.075, MAT.amber).curve;
+    const c3 = addTube(g, [[0.0, 0.8, 0], [0.8, 0.8, 0], [0.8, 2.45, 0], [1.75, 2.45, 0]], 0.075, MAT.amber).curve;
+    const c4 = addTube(g, [[-0.85, 0.5, 0.35], [-1.6, 0.5, 0.35], [-4.2, 0.5, 0.35]], 0.065, new THREE.MeshStandardMaterial({ color: 0xb45309, metalness: 0.5, roughness: 0.3 })).curve;
+    addDashed(g, [[2.2, 2.8, 0], [2.2, 3.55, 0], [-0.55, 3.55, 0], [-0.55, 1.12, 0]], 0xfacc15);
+    const particles = addParticleSet(g, [c1, c2, c3], 0xfbbf24, 4, 0.075);
+    const returnParticles = addParticleSet(g, [c4], 0xfcd34d, 5, 0.07);
+
+    g.userData.animate = (dt, t) => {
+      gear.rotation.z += dt * 2.6;
+      spring.children.forEach((c, i) => { c.scale.y = 1 + 0.12 * Math.sin(t * 3 + i); });
+      piston.position.y = 2.55 - (0.5 + 0.5 * Math.sin(t * 1.1)) * 0.8;
+      particles.forEach(p => { p.t = (p.t + dt * 0.34) % 1; p.mesh.position.copy(p.curve.getPointAt(p.t)); });
+      returnParticles.forEach(p => { p.t = (p.t + dt * 0.28) % 1; p.mesh.position.copy(p.curve.getPointAt(p.t)); });
+    };
+    return g;
+  }
+
+  function buildExploded() {
+    const g = new THREE.Group();
+    addBox(g, [0, -0.08, 0], [13, 0.18, 4.6], MAT.dark);
+    const xs = [-5.2, -3.1, -1.0, 1.1, 3.2, 5.3];
+    const keys = ['power', 'conditioning', 'valve', 'cylinder', 'sensor', 'controller'];
+    const names = ['Sumber tenaga', 'Unit pengolah', 'Katup proporsional', 'Silinder', 'Sensor posisi', 'Kontroler'];
+    const groups = [];
+    xs.forEach((x, i) => {
+      const pedestal = new THREE.Group();
+      pedestal.position.set(x, 0.1, 0);
+      g.add(pedestal);
+      addBox(pedestal, [0, 0.15, 0], [1.65, 0.3, 2.1], new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.5, roughness: 0.45 }));
+      const body = new THREE.Group();
+      body.position.y = 0.75;
+      pedestal.add(body);
+      const key = keys[i];
+      if (i === 0) { addCyl(body, [0, 0.35, 0], 0.45, 0.45, 1.2, MAT.blue, key, [0, 0, Math.PI / 2]); addCyl(body, [0, 1.0, 0], 0.25, 0.25, 0.55, MAT.dark, key); }
+      if (i === 1) { addBox(body, [0, 0.45, 0], [0.9, 0.22, 0.36], MAT.steel, key); [-0.26, 0.26].forEach(bx => addCyl(body, [bx, 0.05, 0], 0.15, 0.13, 0.48, MAT.glass, key)); }
+      if (i === 2) { addBox(body, [0, 0.35, 0], [1.0, 0.5, 0.55], MAT.glass, key); [-0.68, 0.68].forEach(sx => addCyl(body, [sx, 0.35, 0], 0.18, 0.18, 0.34, MAT.blue, key, [0, 0, Math.PI / 2])); }
+      if (i === 3) { addCyl(body, [0, 0.45, 0], 0.34, 0.34, 1.4, MAT.glass, key); addCyl(body, [0, 0.45, 0], 0.27, 0.27, 0.16, MAT.amber, key); }
+      if (i === 4) { addBox(body, [0, 0.5, 0], [0.28, 1.3, 0.28], MAT.amber, key); addBox(body, [0, -0.15, 0], [0.42, 0.2, 0.42], MAT.steel, key); }
+      if (i === 5) { addBox(body, [0, 0.4, 0], [1.2, 0.8, 0.4], MAT.dark, key); addBox(body, [0, 0.42, 0.21], [0.95, 0.52, 0.03], new THREE.MeshBasicMaterial({ color: 0x0f172a }), key); }
+      addLabel(g, (i + 1) + '. ' + names[i], [x, 2.5, 0], i === 4 ? '#fde68a' : '#e2e8f0', 2.4);
+      groups.push(body);
+    });
+    addTube(g, [[-5.2, 0.42, 1.35], [-1.0, 0.42, 1.35], [1.1, 0.42, 1.35], [3.2, 0.42, 1.35]], 0.085, MAT.cyan);
+    addLabel(g, 'JALUR ENERGI →', [-2.5, 0.95, 1.35], '#67e8f9', 2.7);
+    addDashed(g, [[5.3, 1.1, -1.35], [3.2, 1.1, -1.35], [-1.0, 1.1, -1.35]], 0xfacc15);
+    addLabel(g, '← JALUR INFORMASI (UMPAN BALIK)', [1.4, 1.65, -1.35], '#fde68a', 4.0);
+
+    g.userData.animate = (dt, t) => {
+      groups.forEach((grp, i) => {
+        const active = state.selectedComp === keys[i];
+        grp.position.y = 0.75 + Math.sin(t * 1.6 + i * 0.7) * 0.045 + (active ? 0.24 : 0);
+        grp.rotation.y = active ? Math.sin(t * 1.8) * 0.24 : 0;
+      });
+    };
+    return g;
+  }
+
+  function buildBlockDiagram() {
+    const g = new THREE.Group();
+    addBox(g, [0, -0.08, 0], [12, 0.18, 4.2], MAT.dark);
+    const nodes = [
+      { t: 'SP', x: -4.8, y: 2.2, c: 0x22d3ee, k: 'controller' },
+      { t: 'Pembanding Σ', x: -3.2, y: 2.2, c: 0xfacc15, k: 'controller' },
+      { t: 'Kontroler', x: -1.5, y: 2.2, c: 0x10b981, k: 'controller' },
+      { t: 'Katup', x: 0.3, y: 2.2, c: 0x0ea5e9, k: 'valve' },
+      { t: 'Aktuator', x: 2.1, y: 2.2, c: 0x8b5cf6, k: 'cylinder' },
+      { t: 'PV', x: 4.5, y: 2.2, c: 0x34d399, k: 'sensor' },
+      { t: 'Sensor', x: 4.5, y: 0.35, c: 0xf59e0b, k: 'sensor' }
+    ];
+    nodes.forEach(n => {
+      addBox(g, [n.x, n.y, 0], [1.45, 0.8, 0.5], new THREE.MeshStandardMaterial({ color: n.c, metalness: 0.42, roughness: 0.32 }), n.k);
+      addLabel(g, n.t, [n.x, n.y + 0.78, 0], '#ffffff', 1.6);
+    });
+    [[-4.1, -3.9], [-2.45, -2.25], [-0.75, -0.45], [1.05, 1.35], [2.85, 3.75]].forEach(pair => addArrow(g, [pair[0], 2.2, 0], [pair[1], 2.2, 0], 0x67e8f9, 0.22));
+    addArrow(g, [4.5, 1.75, 0], [4.5, 0.8, 0], 0xfacc15, 0.22);
+    addArrow(g, [3.75, 0.35, 0], [-3.2, 0.35, 0], 0xfacc15, 0.22);
+    addArrow(g, [-3.2, 0.35, 0], [-3.2, 1.75, 0], 0xfacc15, 0.22);
+    addLabel(g, 'umpan balik negatif', [0.3, 0.05, 0], '#fde68a', 3.0);
+
+    const errorLabel = addLabel(g, 'e = 100 mm', [-3.2, 3.4, 0], '#fde68a', 2.2);
+    const controlLabel = addLabel(g, 'u = 5,0 V', [0.3, 3.4, 0], '#67e8f9', 2.2);
+    const forward = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-4.8, 2.2, 0.35), new THREE.Vector3(-1.5, 2.2, 0.35),
+      new THREE.Vector3(0.3, 2.2, 0.35), new THREE.Vector3(2.1, 2.2, 0.35), new THREE.Vector3(4.5, 2.2, 0.35)
+    ]);
+    const back = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(4.5, 0.35, 0.35), new THREE.Vector3(0, 0.35, 0.35), new THREE.Vector3(-3.2, 0.35, 0.35), new THREE.Vector3(-3.2, 2.2, 0.35)
+    ]);
+    const tokens = addParticleSet(g, [forward, back], 0xf8fafc, 4, 0.11);
+
+    g.userData.animate = (dt, t) => {
+      const pv = 100 * (1 - Math.exp(-t * 0.85));
+      const e = Math.max(0, state.setpoint - pv);
+      const u = e * 0.05 * state.kpMul;
+      errorLabel.userData.setText('e = ' + e.toFixed(1) + ' mm');
+      controlLabel.userData.setText('u = ' + u.toFixed(2) + ' V');
+      tokens.forEach(p => { p.t = (p.t + dt * 0.22) % 1; p.mesh.position.copy(p.curve.getPointAt(p.t)); });
+    };
+    return g;
+  }
+
+  function buildKpComparison() {
+    const g = new THREE.Group();
+    addBox(g, [0, -0.08, 0], [12.5, 0.18, 4.2], MAT.dark);
+    const stations = [];
+    [
+      { x: -3.7, kp: 'Kp 0,3', color: 0x38bdf8, speed: 0.55, oscillate: 0 },
+      { x: 0, kp: 'Kp 1,0', color: 0x34d399, speed: 1.7, oscillate: 0 },
+      { x: 3.7, kp: 'Kp 3,5', color: 0xfb7185, speed: 3.4, oscillate: 1 }
+    ].forEach(s => {
+      addBox(g, [s.x, 0.12, 0], [3.2, 0.22, 2.8], new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.45, roughness: 0.5 }));
+      [-1.25, 1.25].forEach(px => addBox(g, [s.x + px, 1.8, 0], [0.14, 3.0, 0.18], MAT.steel));
+      addBox(g, [s.x, 3.2, 0], [2.7, 0.18, 0.35], MAT.dark);
+      addCyl(g, [s.x, 2.35, 0], 0.34, 0.34, 1.5, MAT.glass, 'cylinder');
+      const piston = new THREE.Group();
+      piston.position.set(s.x, 2.8, 0);
+      g.add(piston);
+      addCyl(piston, [0, 0, 0], 0.29, 0.29, 0.14, new THREE.MeshStandardMaterial({ color: s.color, metalness: 0.5, roughness: 0.3 }), 'cylinder');
+      addCyl(piston, [0, -0.65, 0], 0.08, 0.08, 1.2, MAT.steel, 'cylinder');
+      addBox(piston, [0, -1.25, 0], [0.55, 0.15, 0.45], MAT.cyan, 'cylinder');
+      addBox(g, [s.x, 0.42, 0], [0.75, 0.5, 0.6], new THREE.MeshStandardMaterial({ color: 0x3b82f6, metalness: 0.3, roughness: 0.45 }));
+      addLabel(g, s.kp, [s.x, 4.0, 0], '#' + s.color.toString(16).padStart(6, '0'), 2.0);
+      const info = addLabel(g, 'e = 100 mm', [s.x, 1.25, 0], '#fde68a', 2.0);
+      stations.push({ piston, info, speed: s.speed, oscillate: s.oscillate });
+    });
+    addLabel(g, 'Target 100 mm · bandingkan kecepatan, overshoot, osilasi', [0, 4.75, 0], '#e2e8f0', 5.0);
+
+    g.userData.animate = (dt, t) => {
+      stations.forEach(s => {
+        let norm = 1 - Math.exp(-t * s.speed);
+        if (s.oscillate) norm = 1 - Math.exp(-t * 2.2) * Math.cos(t * 5.2);
+        norm = THREE.MathUtils.clamp(norm, -0.15, 1.15);
+        s.piston.position.y = 2.8 - norm * 1.0;
+        s.info.userData.setText('e = ' + ((1 - norm) * 100).toFixed(0) + ' mm');
+      });
+    };
+    return g;
+  }
+
+  function buildFaultStations() {
+    const g = new THREE.Group();
+    addBox(g, [0, -0.08, 0], [12.5, 0.18, 4.2], MAT.dark);
+    const blinkers = [];
+    const spray = [];
+    [
+      { x: -3.7, title: 'Kebocoran selang', color: 0xfb7185, key: 'conditioning' },
+      { x: 0, title: 'Sensor putus · 0 mA', color: 0xef4444, key: 'sensor' },
+      { x: 3.7, title: 'Tekanan sumber turun', color: 0xfbbf24, key: 'power' }
+    ].forEach(s => {
+      addBox(g, [s.x, 0.12, 0], [3.2, 0.22, 2.8], new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.45, roughness: 0.5 }));
+      addBox(g, [s.x - 0.8, 0.85, 0], [0.95, 0.7, 0.7], MAT.blue, s.key);
+      addCyl(g, [s.x + 0.75, 1.5, 0], 0.3, 0.3, 1.2, MAT.glass, 'cylinder');
+      addTube(g, [[s.x - 0.3, 0.85, 0], [s.x + 0.45, 0.85, 0], [s.x + 0.75, 1.0, 0]], 0.07, MAT.cyan);
+      const beacon = addMesh(g, new THREE.SphereGeometry(0.16, 16, 16), new THREE.MeshBasicMaterial({ color: s.color }), [s.x, 2.45, 0]);
+      blinkers.push(beacon);
+      addLabel(g, s.title, [s.x, 3.0, 0], '#' + s.color.toString(16).padStart(6, '0'), 2.7);
+      addBox(g, [s.x + 1.15, 0.7, 0.9], [0.5, 0.7, 0.2], MAT.red);
+      addLabel(g, 'STOP / amankan dulu', [s.x + 1.15, 1.25, 0.9], '#fca5a5', 2.2);
+      if (s.x < -1) {
+        for (let i = 0; i < 10; i++) {
+          const p = addMesh(g, new THREE.SphereGeometry(0.055, 8, 8), new THREE.MeshBasicMaterial({ color: 0xfbbf24 }));
+          spray.push({ mesh: p, phase: i / 10, x: s.x - 0.1 });
+        }
+      }
+    });
+    addDashed(g, [[-3.7, 1.8, -0.5], [0, 1.8, -0.5], [3.7, 1.8, -0.5]], 0xfacc15);
+    addLabel(g, 'Urutan: amankan → catat gejala → jalur energi → jalur informasi → uji', [0, 3.9, 0], '#fde68a', 5.2);
+
+    g.userData.animate = (dt, t) => {
+      blinkers.forEach((b, i) => { b.material.color.setHex(Math.floor(t * 3 + i) % 2 === 0 ? 0xffffff : [0xfb7185, 0xef4444, 0xfbbf24][i]); });
+      spray.forEach(p => {
+        const phase = (p.phase + t * 0.42) % 1;
+        p.mesh.position.set(p.x - phase * 0.9, 0.9 + Math.sin(phase * Math.PI) * 0.55, Math.sin(phase * 12) * 0.18);
+      });
+    };
+    return g;
+  }
+
+  function buildForceComparison() {
+    const g = new THREE.Group();
+    addBox(g, [0, -0.08, 0], [12.5, 0.18, 4.2], MAT.dark);
+    const configs = [
+      { x: -3.1, r: 0.95, color: 0x0ea5e9, label: 'Pneumatik 6 bar · Ø ≈ 206 mm', detail: 'A ≈ 0,0333 m²' },
+      { x: 3.1, r: 0.32, color: 0xf59e0b, label: 'Hidrolik 100 bar · Ø ≈ 51 mm', detail: 'A = 0,0020 m²' }
+    ];
+    const pistons = [];
+    configs.forEach(c => {
+      addBox(g, [c.x, 0.12, 0], [4.6, 0.24, 3.0], MAT.dark);
+      addCyl(g, [c.x, 1.6, 0], c.r, c.r, 2.3, MAT.glass, 'cylinder');
+      addCyl(g, [c.x, 2.72, 0], c.r + 0.08, c.r + 0.08, 0.16, MAT.steel, 'cylinder');
+      addCyl(g, [c.x, 0.48, 0], c.r + 0.08, c.r + 0.08, 0.16, MAT.steel, 'cylinder');
+      const piston = new THREE.Group();
+      piston.position.set(c.x, 2.45, 0);
+      g.add(piston);
+      addCyl(piston, [0, 0, 0], c.r * 0.88, c.r * 0.88, 0.16, new THREE.MeshStandardMaterial({ color: c.color, metalness: 0.55, roughness: 0.28 }), 'cylinder');
+      addCyl(piston, [0, -0.95, 0], 0.12, 0.12, 1.85, MAT.steel, 'cylinder');
+      addBox(g, [c.x, 0.35, 0], [1.25, 0.5, 0.8], new THREE.MeshStandardMaterial({ color: 0x3b82f6, metalness: 0.3, roughness: 0.45 }));
+      addLabel(g, c.label, [c.x, 3.85, 0], c.x < 0 ? '#67e8f9' : '#fcd34d', 4.0);
+      addLabel(g, c.detail, [c.x, 3.25, 0], '#e2e8f0', 2.2);
+      const arrow = addArrow(g, [c.x, 2.7, 1.35], [c.x, 4.6, 1.35], c.color, 0.36);
+      pistons.push({ piston, arrow });
+    });
+    addLabel(g, 'Gaya sama 20 kN · tekanan berbeda → ukuran silinder sangat berbeda', [0, 5.05, 0], '#e2e8f0', 6.0);
+
+    g.userData.animate = (dt, t) => {
+      const stroke = (0.5 + 0.5 * Math.sin(t * 1.2)) * 0.8;
+      pistons.forEach(p => {
+        p.piston.position.y = 2.45 - stroke;
+        p.arrow.setLength(0.8 + 0.35 * (0.5 + 0.5 * Math.sin(t * 2.4)), 0.34, 0.16);
+      });
+    };
+    return g;
+  }
+
+  function buildHiroHub() {
+    const g = new THREE.Group();
+    addBox(g, [0, -0.08, 0], [12, 0.18, 12], MAT.dark);
+    const ring = addMesh(g, new THREE.TorusGeometry(3.35, 0.11, 12, 72), MAT.cyan, [0, 0.7, 0]);
+    ring.rotation.x = Math.PI / 2;
+    addCyl(g, [0, 0.9, 0], 0.85, 0.85, 0.35, MAT.dark, null);
+    addLabel(g, 'HIRO · 8 Topik Modul', [0, 2.0, 0], '#67e8f9', 3.6);
+    topicCards.length = 0;
+    for (let i = 0; i < 8; i++) {
+      const a = i / 8 * Math.PI * 2;
+      const x = Math.cos(a) * 3.35;
+      const z = Math.sin(a) * 3.35;
+      const card = new THREE.Group();
+      card.position.set(x, 1.15, z);
+      card.rotation.y = -a;
+      g.add(card);
+      const plate = addBox(card, [0, 0, 0], [1.25, 0.9, 0.16], new THREE.MeshStandardMaterial({ color: 0x0f172a, metalness: 0.5, roughness: 0.4 }));
+      plate.userData.topicCard = i;
+      addBox(card, [0, 0.22, 0.1], [0.9, 0.16, 0.05], i < 4 ? MAT.blue : MAT.amber);
+      addLabel(card, TOPICS[i].code, [0, 0, 0.16], '#ffffff', 1.15);
+      topicCards.push(plate);
+    }
+    g.userData.animate = (dt, t) => {
+      ring.rotation.z += dt * 0.12;
+      topicCards.forEach((c, i) => { c.parent.position.y = 1.15 + Math.sin(t * 1.8 + i) * 0.1; });
+    };
+    return g;
+  }
+
+  const builders = [buildOpenClosed, buildPneumatic, buildHydraulic, buildExploded, buildBlockDiagram, buildKpComparison, buildFaultStations, buildForceComparison, buildHiroHub];
+
+  function getScene(i) {
+    if (!sceneCache[i]) sceneCache[i] = builders[i]();
+    return sceneCache[i];
+  }
+
+  function applyViewRotation(group) {
+    if (!group) return;
+    if (state.appMode === 'ar') {
+      const rotations = { iso: [0.28, 0, 0], top: [-Math.PI / 2 + 0.02, 0, 0], side: [0, Math.PI / 2, 0], front: [0, 0, 0] };
+      group.rotation.set.apply(group.rotation, rotations[state.viewMode] || rotations.iso);
+    }
+  }
+
+  function syncSceneVisibility() {
+    const active = sceneCache[state.topicIndex];
+    Object.keys(sceneCache).forEach(k => { sceneCache[k].visible = false; });
+    machineRoot.visible = false;
+    const shouldShow = state.appMode === 'studio' || state.markerDetected || arSimulatedDetect || state.isFrozen;
+    if (active) {
+      active.visible = shouldShow;
+      if (state.appMode === 'ar' && shouldShow && !state.isFrozen) {
+        active.position.copy(machineRoot.position);
+        active.scale.copy(machineRoot.scale);
+      } else if (state.appMode === 'studio') {
+        active.position.set(0, 0, 0);
+        active.scale.setScalar(1);
+      }
+      applyViewRotation(active);
+    }
+  }
+
+  function updateCaption() {
+    const meta = SCENE_META[state.topicIndex] || SCENE_META[0];
+    const cap = document.getElementById('scene-caption');
+    if (!cap) return;
+    cap.innerHTML = '<div class="text-[10px] font-bold uppercase tracking-widest text-cyan-300">' + meta.code + ' · ' + state.viewMode.toUpperCase() + '</div>' +
+      '<div class="text-xs sm:text-sm font-extrabold text-white mt-0.5">' + meta.title + '</div>' +
+      '<div class="text-[11px] text-slate-300 leading-snug mt-1">' + meta.desc + '</div>';
+  }
+
+  function renderPartsPanel() {
+    const panel = document.getElementById('scene-parts-panel');
+    if (!panel) return;
+    const meta = SCENE_META[state.topicIndex] || SCENE_META[0];
+    let items;
+    if (state.topicIndex === 8) {
+      items = TOPICS.map((t, i) => ['controller', t.code + ' · ' + t.t, 'applyTopic(' + i + ')']);
+    } else {
+      items = meta.parts.map(p => [p[0], p[1], 'openComponentDetail(\'' + p[0] + '\')']);
+    }
+    panel.innerHTML = '<div class="flex items-start justify-between gap-3 mb-2"><div><div class="text-[10px] font-bold uppercase tracking-widest text-cyan-300">' + meta.code + '</div><div class="text-sm font-extrabold text-white">Komponen & Fungsi</div></div><button onclick="togglePartsPanel()" class="px-2 py-1 rounded-lg bg-slate-800 text-slate-200 text-xs font-bold">Tutup</button></div>' +
+      '<div class="grid grid-cols-2 gap-1.5">' + items.map(it => '<button onclick="' + it[2] + '" class="text-left px-2.5 py-2 rounded-xl bg-slate-800/90 border border-slate-700 text-[11px] font-bold text-slate-100 hover:bg-slate-700">' + it[1] + ' →</button>').join('') + '</div>' +
+      '<p class="text-[10px] text-slate-400 mt-2">Ketuk komponen pada model 3D atau daftar di atas untuk membaca fungsi, masukan, keluaran, dan akibat kerusakannya.</p>';
+  }
+
+  function activateScene(i) {
+    state.topicIndex = i;
+    const g = getScene(i);
+    syncSceneVisibility();
+    updateCaption();
+    renderPartsPanel();
+    if (state.viewMode) applyViewRotation(g);
+  }
+
+  function setCameraView(view) {
+    state.viewMode = view;
+    const presets = {
+      iso: { radius: 12.2, phi: Math.PI * 0.43, theta: 0.24 },
+      top: { radius: 11.0, phi: 0.16, theta: 0 },
+      side: { radius: 11.4, phi: Math.PI * 0.5, theta: Math.PI / 2 },
+      front: { radius: 11.4, phi: Math.PI * 0.5, theta: 0 }
+    };
+    if (state.appMode === 'studio') {
+      const p = presets[view] || presets.iso;
+      orbitState.spherical.radius = p.radius;
+      orbitState.spherical.phi = p.phi;
+      orbitState.spherical.theta = p.theta;
+      syncStudioCamera();
+    }
+    ['iso', 'top', 'side'].forEach(v => {
+      const btn = document.getElementById('btn-view-' + v);
+      if (!btn) return;
+      btn.className = v === view
+        ? 'px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold whitespace-nowrap bg-cyan-500 text-slate-950 shadow'
+        : 'px-2.5 py-1.5 rounded-xl text-[11px] font-extrabold whitespace-nowrap bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600/70';
+    });
+    updateCaption();
+    syncSceneVisibility();
+  }
+
+  function togglePartsPanel() {
+    const panel = document.getElementById('scene-parts-panel');
+    if (!panel) return;
+    const hidden = panel.classList.contains('hidden');
+    panel.classList.toggle('hidden', !hidden);
+    if (hidden) renderPartsPanel();
+  }
+
+  function toggleAutoLock() {
+    state.autoLockOnScan = !state.autoLockOnScan;
+    const btn = document.getElementById('btn-autolock');
+    if (btn) {
+      btn.innerHTML = '<span>' + (state.autoLockOnScan ? '🔒' : '🔓') + '</span><span>Auto-Kunci ' + (state.autoLockOnScan ? 'ON' : 'OFF') + '</span>';
+      btn.className = state.autoLockOnScan
+        ? 'px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-extrabold whitespace-nowrap bg-amber-500 text-slate-950 shadow flex items-center gap-1'
+        : 'px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-extrabold whitespace-nowrap bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600/70 flex items-center gap-1';
+    }
+    showToast(state.autoLockOnScan ? 'Auto-kunci aktif: model berhenti mengikuti marker setelah dipindai.' : 'Auto-kunci dimatikan: model tetap mengikuti marker.', state.autoLockOnScan ? '🔒' : '🔓');
+  }
+
+  function syncPlayButton() {
+    const btn = document.getElementById('btn-global-play');
+    if (!btn) return;
+    btn.querySelector('.g-play-icon').textContent = state.isPlaying ? '⏸️' : '▶️';
+    btn.querySelector('.g-play-text').textContent = state.isPlaying ? 'Jeda' : 'Play';
+  }
+
+  function animateScene(dt) {
+    const g = sceneCache[state.topicIndex];
+    if (g && g.visible && g.userData.animate && state.isPlaying) g.userData.animate(dt, state.clockTime);
+  }
+
+  window.applyTopic = function (i) {
+    if (i >= TOPICS.length) {
+      activateScene(8);
+      state.topicApplied = true;
+      showTopicList();
+      return;
+    }
+    baseApplyTopic(i);
+    activateScene(i);
+    state.topicApplied = true;
+    if (state.autoLockOnScan && state.appMode === 'ar' && !state.isFrozen && (state.markerDetected || arSimulatedDetect)) {
+      setTimeout(function () {
+        if (!state.isFrozen) {
+          toggleFreeze3D();
+          showToast('Marker terdeteksi — model dikunci otomatis. Ketuk “Kunci 3D” untuk membuka.', '🔒');
+        }
+      }, 140);
+    }
+  };
+
+  window.setAppMode = function (mode, skipCameraStart) {
+    baseSetAppMode(mode, skipCameraStart);
+    syncSceneVisibility();
+  };
+
+  window.updateWebARTracking = function () {
+    const previous = state.markerDetected;
+    baseUpdateWebARTracking();
+    syncSceneVisibility();
+    if (state.markerDetected && !previous && state.topicApplied && state.autoLockOnScan && !state.isFrozen) {
+      setTimeout(function () {
+        if (!state.isFrozen) toggleFreeze3D();
+      }, 120);
+    }
+  };
+
+  window.animateParticles = function (dt) {
+    baseAnimateParticles(dt);
+    animateScene(dt);
+    syncPlayButton();
+  };
+
+  function addControls() {
+    const anchor = document.getElementById('btn-labels');
+    if (!anchor) return;
+    const bar = anchor.parentElement;
+    const make = (id, html, onclick) => {
+      const b = document.createElement('button');
+      b.id = id;
+      b.onclick = onclick;
+      b.className = 'px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-extrabold whitespace-nowrap bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600/70 flex items-center gap-1';
+      b.innerHTML = html;
+      bar.insertBefore(b, anchor.nextSibling);
+      return b;
+    };
+    make('btn-global-play', '<span class="g-play-icon">⏸️</span><span class="g-play-text">Jeda</span>', function () { togglePlayPause(); syncPlayButton(); });
+    make('btn-view-iso', '<span>🧊</span><span>Iso</span>', function () { setCameraView('iso'); });
+    make('btn-view-top', '<span>⬆️</span><span>Atas</span>', function () { setCameraView('top'); });
+    make('btn-view-side', '<span>↔️</span><span>Samping</span>', function () { setCameraView('side'); });
+    make('btn-parts', '<span>🔍</span><span>Fungsi</span>', function () { togglePartsPanel(); });
+    make('btn-autolock', '<span>🔒</span><span>Auto-Kunci ON</span>', function () { toggleAutoLock(); }).className = 'px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-extrabold whitespace-nowrap bg-amber-500 text-slate-950 shadow flex items-center gap-1';
+
+    const cap = document.createElement('div');
+    cap.id = 'scene-caption';
+    cap.className = 'fixed left-2.5 md:left-[360px] top-[116px] z-[24] pointer-events-none max-w-[min(92vw,430px)] glass-panel rounded-xl px-3 py-2 border-cyan-500/30';
+    document.body.appendChild(cap);
+
+    const panel = document.createElement('div');
+    panel.id = 'scene-parts-panel';
+    panel.className = 'fixed left-2.5 right-2.5 md:left-auto md:right-4 bottom-4 z-[45] hidden max-h-[48dvh] overflow-y-auto glass-panel rounded-2xl p-3 border-cyan-500/30 shadow-2xl';
+    document.body.appendChild(panel);
+  }
+
+  function bindTopicCards() {
+    const ray = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+    let down = { x: 0, y: 0 };
+    domEl.addEventListener('pointerdown', e => { down = { x: e.clientX, y: e.clientY }; });
+    domEl.addEventListener('pointerup', e => {
+      if (Math.hypot(e.clientX - down.x, e.clientY - down.y) > 9 || !topicCards.length) return;
+      const rect = domEl.getBoundingClientRect();
+      pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      ray.setFromCamera(pointer, camera);
+      const hits = ray.intersectObjects(topicCards, true);
+      if (hits.length) {
+        let obj = hits[0].object;
+        while (obj && obj.userData.topicCard === undefined) obj = obj.parent;
+        if (obj) {
+          window.applyTopic(obj.userData.topicCard);
+          showToast('Topik ' + TOPICS[obj.userData.topicCard].code + ' dibuka dari HIRO Hub.', '📚');
+        }
+      }
+    });
+  }
+
+  window.setCameraView = setCameraView;
+  window.togglePartsPanel = togglePartsPanel;
+  window.toggleAutoLock = toggleAutoLock;
+
+  window.addEventListener('load', function () {
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    dirLight.castShadow = true;
+    dirLight.shadow.mapSize.set(1024, 1024);
+    floorPlane.receiveShadow = true;
+    addControls();
+    bindTopicCards();
+    window.applyTopic(0);
+    setCameraView('iso');
+    syncPlayButton();
+  });
+})();
+  </script>
 </body>
 </html>
